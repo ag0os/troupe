@@ -542,7 +542,10 @@ export async function runTool(
 				flags.json === true,
 				{ lock: archiveLockOptions },
 			);
-			return journal;
+			return {
+				...journal,
+				...result(journal.text, journal.code, journal.stream),
+			};
 		}
 		if (command === "checkpoint") {
 			const checkpoint = await runCheckpoint(
