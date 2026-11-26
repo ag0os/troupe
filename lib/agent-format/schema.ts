@@ -98,7 +98,17 @@ const opaque = z.record(z.string(), z.unknown());
 const sourceSchema = z.strictObject({
 	description: nonEmpty,
 	backends: z.array(z.enum(BACKENDS)).min(1, "must list at least one backend"),
-	promptMode: z.enum(PROMPT_MODES).optional(),
+	promptMode: z
+		.union([
+			z.enum(PROMPT_MODES),
+			z
+				.strictObject({
+					claude: z.enum(PROMPT_MODES),
+					codex: z.enum(PROMPT_MODES),
+				})
+				.partial(),
+		])
+		.optional(),
 	mode: z.enum(AGENT_MODES).optional(),
 	initialPrompt: z.string().optional(),
 	includes: z.array(nonEmpty).optional(),
@@ -468,8 +478,10 @@ function checkDeclaredBackendKeys(
 	backends: readonly Backend[],
 	report: Report,
 ) {
-	for (const field of ["model", "effort", "native"] as const) {
-		for (const key of Object.keys(data[field] ?? {})) {
+	for (const field of ["model", "effort", "native", "promptMode"] as const) {
+		const value = data[field];
+		if (typeof value !== "object" || value === null) continue;
+		for (const key of Object.keys(value)) {
 			if (!backends.includes(key as Backend)) {
 				report([field, key], `backend "${key}" is not declared in backends`);
 			}

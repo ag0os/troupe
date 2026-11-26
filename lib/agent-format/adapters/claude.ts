@@ -1,4 +1,4 @@
-import type { Access } from "../types";
+import { type Access, promptModeFor } from "../types";
 import {
 	ArgvBuilder,
 	assertInvocation,
@@ -51,7 +51,7 @@ export const claudeAdapter: BackendAdapter = {
 
 		if (inv.systemPrompt.length > 0) {
 			const flag =
-				spec.promptMode === "replace"
+				promptModeFor(spec, "claude") === "replace"
 					? "--system-prompt"
 					: "--append-system-prompt";
 			out.push(flag, inv.systemPrompt);

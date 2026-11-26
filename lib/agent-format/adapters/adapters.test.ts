@@ -213,6 +213,31 @@ describe("#3 prompt mode (D-003)", () => {
 		expect(x.join(" ")).not.toContain("developer_instructions");
 	});
 
+	test("a per-backend promptMode picks each backend's flag; a missing backend appends", () => {
+		const split = spec({ promptMode: { claude: "replace", codex: "append" } });
+		const c = claude({ spec: split, systemPrompt: text });
+		expect(valuesOf(c, "--system-prompt")).toEqual([text]);
+		expect(c).not.toContain("--append-system-prompt");
+		const x = invocation("codex", { spec: split, systemPrompt: text });
+		expect(codexAdapter.resources(x)).toEqual({});
+		expect(valuesOf(codexAdapter.build(x, PATHS).argv, "-c")).toEqual([
+			`developer_instructions=${JSON.stringify(text)}`,
+		]);
+
+		const codexOnly = spec({ promptMode: { codex: "replace" } });
+		expect(
+			valuesOf(
+				claude({ spec: codexOnly, systemPrompt: text }),
+				"--append-system-prompt",
+			),
+		).toEqual([text]);
+		const y = invocation("codex", { spec: codexOnly, systemPrompt: text });
+		expect(codexAdapter.resources(y)).toEqual({ promptFile: text });
+		expect(valuesOf(codexAdapter.build(y, PATHS).argv, "-c")).toEqual([
+			'model_instructions_file="<prompt-file>"',
+		]);
+	});
+
 	test("an empty body emits no prompt flag and no prompt file", () => {
 		for (const promptMode of ["append", "replace"] as const) {
 			const empty = spec({ promptMode, systemPrompt: "" });

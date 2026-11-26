@@ -5,6 +5,7 @@ import {
 	PROMPT_SEPARATOR,
 	parseAgentMarkdown,
 } from "./schema";
+import { promptModeFor } from "./types";
 
 const FILE = "agents/ns/sample.md";
 
@@ -82,6 +83,24 @@ describe("parseAgentMarkdown + materializeAgentSpec", () => {
 			materializeAgentSpec(parsed, { id: "ns:sample", includes: [] })
 				.systemPrompt,
 		).toBe("");
+	});
+
+	test("promptMode may name a mode per backend", () => {
+		const parsed = parseAgentMarkdown(
+			FILE,
+			md(`${minimal}\npromptMode: { claude: replace, codex: append }`),
+		);
+		const spec = materializeAgentSpec(parsed, {
+			id: "ns:sample",
+			includes: [],
+		});
+		expect(spec.promptMode).toEqual({ claude: "replace", codex: "append" });
+		expect(promptModeFor(spec, "claude")).toBe("replace");
+		expect(promptModeFor(spec, "codex")).toBe("append");
+		expect(promptModeFor({ promptMode: { codex: "replace" } }, "claude")).toBe(
+			"append",
+		);
+		expect(promptModeFor({ promptMode: "replace" }, "codex")).toBe("replace");
 	});
 
 	test("keeps declared optional fields", () => {
@@ -379,6 +398,16 @@ describe("cross-field validation", () => {
 			md(`${claudeOnly}\neffort: { codex: low }`),
 			"effort.codex",
 			/not declared/,
+		);
+		expectIssue(
+			md(`${claudeOnly}\npromptMode: { codex: replace }`),
+			"promptMode.codex",
+			/not declared/,
+		);
+		expectIssue(
+			md(`${minimal}\npromptMode: { claude: swap }`),
+			"promptMode",
+			/./,
 		);
 	});
 

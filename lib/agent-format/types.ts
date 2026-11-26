@@ -3,6 +3,10 @@ export type Backend = (typeof BACKENDS)[number];
 
 export const PROMPT_MODES = ["append", "replace"] as const;
 export type PromptMode = (typeof PROMPT_MODES)[number];
+/** One mode for every backend, or a mode per backend; a missing backend appends. */
+export type PromptModeDeclaration =
+	| PromptMode
+	| Partial<Record<Backend, PromptMode>>;
 
 export const AGENT_MODES = ["interactive", "print", "stream"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
@@ -63,7 +67,7 @@ export interface NativeDeclarations {
 export interface AgentSource {
 	description: string;
 	backends: [Backend, ...Backend[]];
-	promptMode?: PromptMode;
+	promptMode?: PromptModeDeclaration;
 	mode?: AgentMode;
 	initialPrompt?: string;
 	includes?: string[];
@@ -85,7 +89,7 @@ export interface AgentSpec {
 	id: string;
 	description: string;
 	backends: [Backend, ...Backend[]];
-	promptMode: PromptMode;
+	promptMode: PromptModeDeclaration;
 	mode: AgentMode;
 	initialPrompt: string;
 	systemPrompt: string;
@@ -97,6 +101,15 @@ export interface AgentSpec {
 	native?: NativeDeclarations;
 	/** Present only when declared; absent means `true` (D-039). */
 	passthrough?: boolean;
+}
+
+/** The prompt mode a backend launches with. */
+export function promptModeFor(
+	spec: Pick<AgentSpec, "promptMode">,
+	backend: Backend,
+): PromptMode {
+	const mode = spec.promptMode;
+	return typeof mode === "string" ? mode : (mode[backend] ?? "append");
 }
 
 /** Whether tokens after `--` go to the backend CLI (D-039). */

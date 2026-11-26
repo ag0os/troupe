@@ -1,5 +1,5 @@
 import { BARE_CONFIG_PATH } from "../schema";
-import type { Access } from "../types";
+import { type Access, promptModeFor } from "../types";
 import {
 	ArgvBuilder,
 	assertInvocation,
@@ -34,7 +34,10 @@ export const codexAdapter: BackendAdapter = {
 	id: "codex",
 
 	resources(inv: Invocation): ResourceNeeds {
-		if (inv.spec.promptMode === "replace" && inv.systemPrompt.length > 0) {
+		if (
+			promptModeFor(inv.spec, "codex") === "replace" &&
+			inv.systemPrompt.length > 0
+		) {
 			return { promptFile: inv.systemPrompt };
 		}
 		return {};
@@ -62,7 +65,7 @@ export const codexAdapter: BackendAdapter = {
 		}
 
 		if (inv.systemPrompt.length > 0) {
-			if (spec.promptMode === "replace") {
+			if (promptModeFor(spec, "codex") === "replace") {
 				if (!paths.promptFile) {
 					throw new Error(
 						"the codex adapter needs a promptFile resource path for replace mode",
