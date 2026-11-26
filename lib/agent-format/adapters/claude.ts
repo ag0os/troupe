@@ -1,4 +1,4 @@
-import { type Access, promptModeFor } from "../types";
+import type { Access } from "../types";
 import {
 	ArgvBuilder,
 	assertInvocation,
@@ -6,6 +6,7 @@ import {
 	isStdio,
 	nativeArgv,
 	parseJsonLine,
+	promptModeFor,
 	type Rendered,
 	render,
 } from "./shared";

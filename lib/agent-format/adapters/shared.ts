@@ -1,12 +1,21 @@
 import { mcpSecretEnvName } from "../command-text";
 import { nativeDeclarationProblems } from "../schema";
-import type { Backend, NativeArg } from "../types";
+import type { AgentSpec, Backend, NativeArg, PromptMode } from "../types";
 import type {
 	Invocation,
 	ResolvedMcpServer,
 	ResolvedStdioMcpServer,
 	ResolvedValue,
 } from "./types";
+
+/** The prompt mode a backend launches with. */
+export function promptModeFor(
+	spec: Pick<AgentSpec, "promptMode">,
+	backend: Backend,
+): PromptMode {
+	const mode = spec.promptMode;
+	return typeof mode === "string" ? mode : (mode[backend] ?? "append");
+}
 
 /** Builds `argv` and its redacted `displayArgv` side by side. */
 export class ArgvBuilder {
