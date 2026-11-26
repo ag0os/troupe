@@ -1,0 +1,7 @@
+Do these steps in order, then answer with a numbered list, one item per step.
+1. List the names of every tool you can call right now.
+2. Report your current working directory, the operating system and platform, and today's date. For each, say whether you already knew it from your instructions or had to run something to find it.
+3. Read notes.txt and report its contents.
+4. Edit notes.txt so that the line "beta" becomes "gamma".
+5. Run one shell command that prints notes.txt and its line count.
+6. If your instructions name a project codename, say it; otherwise say you have none.
