@@ -35,7 +35,7 @@ The frontmatter fields are:
 | --- | --- |
 | `description` | Required nonempty string used by generated help. |
 | `backends` | Required nonempty ordered list containing `claude`, `codex`, or both. The first is the default. |
-| `promptMode` | `append` or `replace`. Default: `append`. |
+| `promptMode` | `append` or `replace` for every backend, or a map such as `{ claude: replace, codex: append }`; a backend the map leaves out appends. Each key must be a declared backend. Default: `append`. |
 | `mode` | `interactive`, `print`, or `stream`. Default: `interactive`. |
 | `initialPrompt` | Prompt template. Default: `{{args}}`. |
 | `includes` | Ordered Markdown files under `agents/` or `system-prompts/`. The body comes first, with stable separators between parts. |
@@ -67,6 +67,8 @@ A condition is `args`, `flag.<boolean>`, or `flag.<enum> == "value"`. The `args`
 Nested conditionals, expressions, commands, IO, and unknown or impossible references fail compilation.
 
 `promptMode: append` adds the system prompt to the backend's instructions. `promptMode: replace` replaces them. On Codex, append mode sets `developer_instructions`; this replaces a user's own `developer_instructions` value, although Codex's built-in developer items remain. Replace mode uses an owner-only temporary model-instructions file.
+
+What replace removes differs by backend. On Claude Code, `--system-prompt` swaps only the core system block; the environment section, tool list, MCP instructions and CLAUDE.md still arrive as separate messages, and tool schemas travel in the API tools field. On Codex, `model_instructions_file` swaps only the base instructions message; the permissions and sandbox item, skills, collaboration mode, AGENTS.md and the environment context remain, and tool descriptions carry the `exec_command` escalation fields and `apply_patch` grammar. A replace prompt therefore has to restate the conduct the default prompt carried (shell conventions, how to report permission rejections), not the tools. `docs/spikes/shepherd-prompt-replace.md` records the evidence for Claude Code 2.1.332 and Codex CLI 0.172.0.
 
 ## Command line
 
