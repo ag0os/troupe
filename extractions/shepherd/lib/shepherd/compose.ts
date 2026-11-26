@@ -1,5 +1,12 @@
+import { release, type } from "node:os";
 import { join } from "node:path";
 import { PROMPT_SEPARATOR } from "troupe/declaration";
+import codexDoc from "../../system-prompts/shepherd/backends/codex.md" with {
+	type: "text",
+};
+import commonDoc from "../../system-prompts/shepherd/backends/common.md" with {
+	type: "text",
+};
 import coreDoc from "../../system-prompts/shepherd/core.md" with {
 	type: "text",
 };
@@ -23,6 +30,18 @@ import {
 import { defaultSessionName } from "./session-name";
 import { words } from "./text";
 import { CHILD_DEPTH, findEnclosingWorkspace, STATE_DIR } from "./workspace";
+
+/**
+ * The host facts a replaced harness prompt no longer states. Claude Code's
+ * environment message keeps them under --system-prompt; Codex never names
+ * the OS.
+ */
+export function hostHeaderLine(
+	platform: string = process.platform,
+	os = `${type()} ${release()}`,
+): string {
+	return `- Platform: ${platform}; OS: ${os}`;
+}
 
 export function modelHeaderLine(
 	config: Pick<Config, "handoffCeilings">,
@@ -122,6 +141,7 @@ export function composeSession(
 		`- State directory: ${join(cwd, STATE_DIR)}`,
 		`- Date: ${dayOf(now)}`,
 		`- Backend: ${backend}`,
+		hostHeaderLine(),
 		...headerLines,
 		enclosing
 			? `- Enclosing workspace: ${enclosing} (inherited integrations: ${
@@ -146,6 +166,8 @@ export function composeSession(
 	return {
 		fragments: [
 			coreDoc,
+			commonDoc,
+			...(backend.startsWith("codex") ? [codexDoc] : []),
 			...builtins.map((m) => m.body ?? ""),
 			...inherited.map((m) => m.body ?? ""),
 			...locals.map((l) => l.body ?? ""),

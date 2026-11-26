@@ -97,8 +97,8 @@
 		},
 		{
 			"file": "lib/shepherd/compose.ts",
-			"from": "import coreDoc from \"../../system-prompts/shepherd/core.md\" with {\n\ttype: \"text\",\n};\nimport { PROMPT_SEPARATOR } from \"../agent-format/schema\";\n",
-			"to": "import { PROMPT_SEPARATOR } from \"troupe/declaration\";\nimport coreDoc from \"../../system-prompts/shepherd/core.md\" with {\n\ttype: \"text\",\n};\n",
+			"from": "import codexDoc from \"../../system-prompts/shepherd/backends/codex.md\" with {\n\ttype: \"text\",\n};\nimport commonDoc from \"../../system-prompts/shepherd/backends/common.md\" with {\n\ttype: \"text\",\n};\nimport coreDoc from \"../../system-prompts/shepherd/core.md\" with {\n\ttype: \"text\",\n};\nimport { PROMPT_SEPARATOR } from \"../agent-format/schema\";\n",
+			"to": "import { PROMPT_SEPARATOR } from \"troupe/declaration\";\nimport codexDoc from \"../../system-prompts/shepherd/backends/codex.md\" with {\n\ttype: \"text\",\n};\nimport commonDoc from \"../../system-prompts/shepherd/backends/common.md\" with {\n\ttype: \"text\",\n};\nimport coreDoc from \"../../system-prompts/shepherd/core.md\" with {\n\ttype: \"text\",\n};\n",
 			"count": 1
 		},
 		{

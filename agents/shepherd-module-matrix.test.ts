@@ -148,20 +148,19 @@ async function preview(backend: Backend, cwd: string): Promise<string> {
 	if (!match) throw new Error("missing preview envelope");
 	const prompt = match[1] ?? "";
 	const argv: string[] = JSON.parse(match[3] ?? "[]");
-	const transported =
-		backend === "claude"
-			? argv[argv.indexOf("--append-system-prompt") + 1]
-			: JSON.parse(
-					argv
-						.find((arg) => arg.startsWith("developer_instructions="))
-						?.slice("developer_instructions=".length) ?? "null",
-				);
-	expect(transported).toBe(prompt);
+	// Replace mode: Claude carries the prompt on argv, Codex in a temp file
+	// that preview names by placeholder.
+	if (backend === "claude") {
+		expect(argv[argv.indexOf("--system-prompt") + 1]).toBe(prompt);
+	} else {
+		expect(argv).toContain('model_instructions_file="<temp:prompt-file>"');
+	}
 	return prompt;
 }
 
 function normalize(prompt: string, name: string): string {
 	return prompt
+		.replace(/^- Platform: .*$/m, "- Platform: <host>")
 		.replaceAll(join(root, name), "<workspace-fixture>")
 		.replaceAll(root, "<test-root>");
 }

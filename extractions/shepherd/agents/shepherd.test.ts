@@ -34,6 +34,7 @@ import {
 import { PROMPT_SEPARATOR } from "troupe/declaration";
 import { executeAgent, previewAgent } from "troupe/runtime";
 import { installFakeClis, readRecords } from "troupe/testing";
+import { hostHeaderLine } from "../lib/shepherd/compose";
 import { parseModule } from "../lib/shepherd/module-format";
 import type { ToolEnv } from "../lib/shepherd/sessions";
 import { fakeToolEnv, makeTree } from "../lib/shepherd/test-support";
@@ -59,12 +60,42 @@ const MODULE = (name: string) =>
 		? "packages/software/MODULE.md"
 		: `system-prompts/shepherd/integrations/${name}.md`;
 
-/** What every launch gets first: core, then the two modules that check themselves. */
-const ALWAYS_LAYERS = [
+/**
+ * What every launch gets first: core, the harness notes for its backend, then
+ * the two modules that check themselves.
+ */
+const alwaysLayers = (backend: Backend = "claude") => [
 	"system-prompts/shepherd/core.md",
+	"system-prompts/shepherd/backends/common.md",
+	...(backend === "codex" ? ["system-prompts/shepherd/backends/codex.md"] : []),
 	MODULE("herdr"),
 	MODULE("inter-agent"),
 ];
+
+/**
+ * The system prompt a fake launch received, by whichever transport carried
+ * it: a Claude prompt flag, a Codex prompt file or developer instructions.
+ */
+function launchedPrompt(record: {
+	argv: string[];
+	promptFile?: { content: string };
+}): string | undefined {
+	const { argv } = record;
+	const flag = argv.findIndex(
+		(arg) => arg === "--system-prompt" || arg === "--append-system-prompt",
+	);
+	if (flag !== -1) return argv[flag + 1];
+	if (record.promptFile) return record.promptFile.content;
+	const developer = argv.find((arg) =>
+		arg.startsWith("developer_instructions="),
+	);
+	return developer
+		? JSON.parse(developer.slice("developer_instructions=".length))
+		: undefined;
+}
+
+/** The host line is the machine's own; snapshots hold a placeholder. */
+const HOST_LINE = /^- Platform: .*$/m;
 
 /** The modules the launcher adds only when they apply, by title, in load order. */
 const GATED_TITLES: Record<string, string> = {
@@ -238,7 +269,9 @@ function compact(envelope: Envelope, backend: Backend, base: string): string {
 		if (nameAt !== -1 && (i === nameAt || i === nameAt + 1)) return [];
 		if (
 			backend === "claude" &&
-			envelope.argv[i - 1] === "--append-system-prompt"
+			["--append-system-prompt", "--system-prompt"].includes(
+				envelope.argv[i - 1] ?? "",
+			)
 		) {
 			expect(arg).toBe(envelope.systemPrompt);
 			return [marker];
@@ -252,6 +285,7 @@ function compact(envelope: Envelope, backend: Backend, base: string): string {
 		return [arg];
 	});
 	return envelope.text
+		.replace(HOST_LINE, "- Platform: <host>")
 		.replace(/^- Session name:.*\n/m, "")
 		.replace(/^- Codex home:.*\n/m, "")
 		.replace(/--- Argv ---\n.*\n$/, () =>
@@ -336,7 +370,10 @@ describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
 			exports: ["prepare", "dispatch"],
 		});
 		expect(agent.spec.backends).toEqual(["claude", "codex"]);
-		expect(agent.spec.promptMode).toBe("append");
+		expect(agent.spec.promptMode).toEqual({
+			claude: "replace",
+			codex: "replace",
+		});
 		expect(agent.spec.mode).toBe("interactive");
 		// Composition is all runtime, so the joins match the legacy launcher's.
 		expect(agent.spec.systemPrompt).toBe("");
@@ -492,6 +529,7 @@ describe("characterization fixtures from the legacy launcher (AC #4, B-008)", ()
 			.replace("- Date: 2026-10-02", "- Date: <DATE>")
 			.replace(/^- Session name:.*\n/m, "")
 			.replace(/^- Codex home:.*\n/m, "")
+			.replace(/^- Platform:.*\n/m, "")
 			.replace(/^- Model:.*\n/m, "");
 	/**
 	 * What a legacy capture still vouches for, brought to today's shape rather
@@ -532,7 +570,7 @@ describe("characterization fixtures from the legacy launcher (AC #4, B-008)", ()
 				// Every fixture launches in a leaf with no module declared, so
 				// the only gated module is the nested one.
 				const baseLayers = [
-					...ALWAYS_LAYERS,
+					...alwaysLayers(backend),
 					...(before.inherits ? [MODULE("nested")] : []),
 				];
 				const parts = normalize(envelope.systemPrompt, base).split(
@@ -613,7 +651,7 @@ describe("enclosing workspace (B-008, AC #1, AC #2, AC #3)", () => {
 		expect(envelope.argv).toEqual([
 			"codex",
 			"-c",
-			`developer_instructions=${JSON.stringify(envelope.systemPrompt)}`,
+			'model_instructions_file="<temp:prompt-file>"',
 		]);
 		expect(envelope.text).not.toContain(".shepherd/**");
 		expect(compact(envelope, "codex", base)).toMatchSnapshot();
@@ -1054,7 +1092,7 @@ describe("composition order (B-008, AC #1)", () => {
 		const { cwd } = build("nested-local");
 		const { systemPrompt } = await preview([], cwd);
 		const parts = systemPrompt.split(PROMPT_SEPARATOR);
-		const baseLayers = [...ALWAYS_LAYERS, MODULE("nested")];
+		const baseLayers = [...alwaysLayers(), MODULE("nested")];
 		expect(parts.slice(0, baseLayers.length)).toEqual(
 			baseLayers.map(
 				(path) =>
@@ -1075,7 +1113,7 @@ describe("composition order (B-008, AC #1)", () => {
 		const { base } = build("nested-inherited");
 		const { systemPrompt } = await preview([], join(base, "flock"));
 		const parts = systemPrompt.split(PROMPT_SEPARATOR);
-		const baseLayers = [...ALWAYS_LAYERS, MODULE("root")];
+		const baseLayers = [...alwaysLayers(), MODULE("root")];
 		expect(parts.slice(0, baseLayers.length)).toEqual(
 			baseLayers.map(
 				(path) =>
@@ -1115,7 +1153,7 @@ describe("composition order (B-008, AC #1)", () => {
 			"- Workspace-local integrations loaded: none",
 		);
 		expect(systemPrompt.split(PROMPT_SEPARATOR)).toHaveLength(
-			ALWAYS_LAYERS.length + 1,
+			alwaysLayers().length + 1,
 		);
 	});
 
@@ -1131,7 +1169,10 @@ describe("composition order (B-008, AC #1)", () => {
 			);
 			const header = systemPrompt.split(PROMPT_SEPARATOR).at(-1);
 			expect(
-				header?.replaceAll(cwd, "<cwd>").replaceAll(root, "<root>"),
+				header
+					?.replace(HOST_LINE, "- Platform: <host>")
+					.replaceAll(cwd, "<cwd>")
+					.replaceAll(root, "<root>"),
 			).toMatchSnapshot(`new ${backend} header`);
 			expect(header).toBe(
 				[
@@ -1141,6 +1182,7 @@ describe("composition order (B-008, AC #1)", () => {
 					`- State directory: ${cwd}/.shepherd`,
 					"- Date: 2026-10-02",
 					`- Backend: ${label}`,
+					hostHeaderLine(),
 					`- Model: backend default (unknown); handoff ceiling: ${backend === "claude" ? 45 : 80}% of context window; delegates: Claude 45%, Codex 80%, other backends 45%`,
 					backend === "claude"
 						? "- Session name: ws-1002 (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)"
@@ -1282,8 +1324,10 @@ describe("launcher-gated modules", () => {
 					const titles = systemPrompt
 						.split(PROMPT_SEPARATOR)
 						.map((part) => part.split("\n", 1)[0] ?? "");
-					expect(titles.slice(0, ALWAYS_LAYERS.length)).toEqual([
+					expect(titles.slice(0, alwaysLayers(backend).length)).toEqual([
 						"# Shepherd",
+						"## Tool use",
+						...(backend === "codex" ? ["## Codex harness"] : []),
 						"# Integration: Herdr",
 						"# Integration: Inter agent messaging",
 					]);
@@ -1813,7 +1857,7 @@ describe("framework flags and passthrough (D-028, AC #6)", () => {
 		const [record] = run.records;
 		expect(record?.cwd).toBe(cwd);
 		const argv = record?.argv ?? [];
-		const prompt = argv[argv.indexOf("--append-system-prompt") + 1];
+		const prompt = record ? launchedPrompt(record) : undefined;
 		expect(prompt).toContain(`- Launch directory: ${cwd}`);
 		expect(argv).not.toContain("--cwd");
 		expect(argv.slice(-2)).toEqual(["--", "hello"]);
@@ -2330,24 +2374,17 @@ describe("module failures degrade with notices on both backends", () => {
 						);
 						expect(result.code).toBe(0);
 						expect(result.records).toHaveLength(1);
-						const argv = result.records[0]?.argv ?? [];
-						expect(argv.join("\n")).toContain(code);
-						expect(argv.join("\n")).not.toContain("description: rules");
-						const received =
-							backend === "claude"
-								? argv[argv.indexOf("--append-system-prompt") + 1]
-								: JSON.parse(
-										(
-											argv.find((arg) =>
-												arg.startsWith("developer_instructions="),
-											) ?? ""
-										).slice("developer_instructions=".length),
-									);
+						const record = result.records[0];
+						const received = (record && launchedPrompt(record)) ?? "";
+						expect(received).toContain(code);
+						expect(received).not.toContain("description: rules");
 						if (name === "invalid local")
-							expect(received).toBe(expectedPrompts.get(flags.length > 0));
+							expect<string | undefined>(received).toBe(
+								expectedPrompts.get(flags.length > 0),
+							);
 						const withoutLaunchNames = (prompt: string) =>
 							prompt.replace(/^- (?:Session name|Codex home):.*\n/gm, "");
-						expect(withoutLaunchNames(received ?? "")).toBe(
+						expect(withoutLaunchNames(received)).toBe(
 							withoutLaunchNames(shown.systemPrompt),
 						);
 						if (!body) {
