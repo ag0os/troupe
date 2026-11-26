@@ -103,15 +103,6 @@ export interface AgentSpec {
 	passthrough?: boolean;
 }
 
-/** The prompt mode a backend launches with. */
-export function promptModeFor(
-	spec: Pick<AgentSpec, "promptMode">,
-	backend: Backend,
-): PromptMode {
-	const mode = spec.promptMode;
-	return typeof mode === "string" ? mode : (mode[backend] ?? "append");
-}
-
 /** Whether tokens after `--` go to the backend CLI (D-039). */
 export function forwardsPassthrough(spec: Readonly<AgentSpec>): boolean {
 	return spec.passthrough !== false;

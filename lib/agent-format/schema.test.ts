@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { promptModeFor } from "./adapters/shared";
 import { AgentSourceError, type SourceIssue } from "./errors";
 import {
 	materializeAgentSpec,
 	PROMPT_SEPARATOR,
 	parseAgentMarkdown,
 } from "./schema";
-import { promptModeFor } from "./types";
 
 const FILE = "agents/ns/sample.md";
 
