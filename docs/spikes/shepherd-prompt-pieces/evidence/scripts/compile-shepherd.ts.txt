@@ -1,0 +1,3 @@
+import { publish } from "~/Projects/troupe/scripts/agent-compiler";
+await publish({ root: process.cwd(), only: "shepherd", outDir: "<scratch>/bin", log: () => {}, warn: (l: string) => console.error(l) });
+console.log("compiled to <scratch>/bin/shepherd");

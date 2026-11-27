@@ -2,6 +2,8 @@
 
 Date: 2026-11-26. Branch: `spike/shepherd-prompt-replace`.
 
+A cross-family review and a second round on 2026-11-27 corrected parts of this report: see [shepherd-prompt-pieces.md](shepherd-prompt-pieces.md), whose section on the review lists each retraction.
+
 Question: what does each harness's default prompt contribute to basic tool competence, and what must Troupe supply if Shepherd replaces it?
 
 Short answer: on both backends, replace removes much less than the hypothesis assumed. Each harness delivers environment facts, tool schemas, sandbox and permission state, and project instruction files outside the slot that replace overwrites. What replace removes is conduct (style, autonomy, safety and shell etiquette). Some of that conflicts with Shepherd, and a small part is worth restating. In one scripted task per cell, Shepherd did as well under replace as under append on both backends.

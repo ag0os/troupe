@@ -1,0 +1,13 @@
+// Logs request bodies to argv[2] dir, never headers; answers 400 so the CLI stops.
+const out = process.argv[2];
+let n = 0;
+Bun.serve({
+	port: Number(process.argv[3] ?? 8787),
+	async fetch(req) {
+		const url = new URL(req.url);
+		const body = await req.text();
+		n += 1;
+		await Bun.write(`${out}/${String(n).padStart(2, "0")}${url.pathname.replaceAll("/", "_")}.json`, body);
+		return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "captured" } }), { status: 400, headers: { "content-type": "application/json" } });
+	},
+});

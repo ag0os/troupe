@@ -1110,7 +1110,7 @@ The harness sends every tool's live description and schema; trust those over mem
 
 ## Codex harness
 
-Mined from the Codex CLI 0.172.0 base instructions, which this session's prompt replaces. Codex CLI is licensed under Apache 2.0, copyright OpenAI.
+Adapted for Shepherd from the base instructions this session's prompt replaces: the \`gpt-6-luna\` instructions template in \`codex-rs/models-manager/models.json\` of openai/codex at tag \`rust-v0.172.0\`, Apache 2.0. OpenAI Codex, Copyright 2025 OpenAI. Other models carry other templates.
 
 The sandbox mode, approval policy and writable roots arrive in the permissions instructions, and the tool descriptions define \`exec_command\`, its \`sandbox_permissions\` escalation and the \`apply_patch\` grammar; read them there. The replaced base instructions also carried:
 
@@ -1431,7 +1431,7 @@ The harness sends every tool's live description and schema; trust those over mem
 
 ## Codex harness
 
-Mined from the Codex CLI 0.172.0 base instructions, which this session's prompt replaces. Codex CLI is licensed under Apache 2.0, copyright OpenAI.
+Adapted for Shepherd from the base instructions this session's prompt replaces: the \`gpt-6-luna\` instructions template in \`codex-rs/models-manager/models.json\` of openai/codex at tag \`rust-v0.172.0\`, Apache 2.0. OpenAI Codex, Copyright 2025 OpenAI. Other models carry other templates.
 
 The sandbox mode, approval policy and writable roots arrive in the permissions instructions, and the tool descriptions define \`exec_command\`, its \`sandbox_permissions\` escalation and the \`apply_patch\` grammar; read them there. The replaced base instructions also carried:
 
@@ -1738,7 +1738,7 @@ The harness sends every tool's live description and schema; trust those over mem
 
 ## Codex harness
 
-Mined from the Codex CLI 0.172.0 base instructions, which this session's prompt replaces. Codex CLI is licensed under Apache 2.0, copyright OpenAI.
+Adapted for Shepherd from the base instructions this session's prompt replaces: the \`gpt-6-luna\` instructions template in \`codex-rs/models-manager/models.json\` of openai/codex at tag \`rust-v0.172.0\`, Apache 2.0. OpenAI Codex, Copyright 2025 OpenAI. Other models carry other templates.
 
 The sandbox mode, approval policy and writable roots arrive in the permissions instructions, and the tool descriptions define \`exec_command\`, its \`sandbox_permissions\` escalation and the \`apply_patch\` grammar; read them there. The replaced base instructions also carried:
 
@@ -2080,7 +2080,7 @@ The harness sends every tool's live description and schema; trust those over mem
 
 ## Codex harness
 
-Mined from the Codex CLI 0.172.0 base instructions, which this session's prompt replaces. Codex CLI is licensed under Apache 2.0, copyright OpenAI.
+Adapted for Shepherd from the base instructions this session's prompt replaces: the \`gpt-6-luna\` instructions template in \`codex-rs/models-manager/models.json\` of openai/codex at tag \`rust-v0.172.0\`, Apache 2.0. OpenAI Codex, Copyright 2025 OpenAI. Other models carry other templates.
 
 The sandbox mode, approval policy and writable roots arrive in the permissions instructions, and the tool descriptions define \`exec_command\`, its \`sandbox_permissions\` escalation and the \`apply_patch\` grammar; read them there. The replaced base instructions also carried:
 

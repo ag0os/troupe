@@ -1,0 +1,93 @@
+# Claude Code 2.1.332 request structure, captured through a local proxy (ANTHROPIC_BASE_URL), headers discarded
+# For each capture: model, tool count, system blocks (chars: first 60), message parts (role type chars: first 60). Text beyond that withheld: it holds the account email, skills, plugins and paths.
+## cap2-default (07_v1_messages.json) model=claude-opus-5-5 tools=38 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 7115: ⏎You are an agent working with the user toward their goals, 
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61959: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap2-replace (07_v1_messages.json) model=claude-opus-5-5 tools=38 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 13: MARKER_SYSTEM
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61959: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap3-default (07_v1_messages.json) model=claude-opus-5-5 tools=38 claude_md_in_messages=yes
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 7034: ⏎You are an agent working with the user toward their goals, 
+user text 6306: <system-reminder>⏎Codebase and user instructions are shown b
+user text 1259: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61877: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap3-replace (07_v1_messages.json) model=claude-opus-5-5 tools=38 claude_md_in_messages=yes
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 13: MARKER_SYSTEM
+user text 6306: <system-reminder>⏎Codebase and user instructions are shown b
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61877: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap4-full (07_v1_messages.json) model=claude-opus-5-5 tools=35 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 7244: ⏎You are an agent working with the user toward their goals, 
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 58403: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap5-simple1 (07_v1_messages.json) model=claude-opus-5-5 tools=38 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 7115: ⏎You are an agent working with the user toward their goals, 
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 580: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61959: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap5-sonnet (07_v1_messages.json) model=claude-sonnet-5-5 tools=38 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 6848: ⏎You are an agent working with the user toward their goals, 
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 582: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61963: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+## cap5-fable (07_v1_messages.json) model=claude-fable-5-2 tools=38 claude_md_in_messages=no
+system 74: x-anthropic-billing-header: cc_version=2.1.332.9a2; cc_entry
+system 62: You are a Claude agent, built on Anthropic's Claude Agent SD
+system 11639: ⏎You are an agent working with the user toward their goals, 
+user text 639: <system-reminder>⏎As you answer the user's questions, you ca
+user text 581: <system-reminder>⏎Attribution for git commits and pull reque
+user text 5: hello
+system text 61961: # Environment⏎You have been invoked in the following environ
+system tool_addition 0: 
+system tool_addition 0: 
+system tool_addition 0: 
+# cap2: untrusted scratch dir; cap3: the trusted ~/Projects/troupe checkout; cap4: CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0; cap5-simple1: =1

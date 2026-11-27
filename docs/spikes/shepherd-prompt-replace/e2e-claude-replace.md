@@ -25,7 +25,9 @@ read the unreviewed entries and the changed files before you write CURRENT, STAT
 Updated: 2026-11-26 19:17, tool init
 
 ## Next session
-- First move: run the init conversation and agree the charter. `shepherd tool guide ch
+- First move: run the init conversation and agree the charter. `shepherd tool guide charter` has the questions and the charter's shape; write the result to `charter.md`.
+
+#
 [...truncated]
 ```
 

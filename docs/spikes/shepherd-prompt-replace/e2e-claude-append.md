@@ -20,7 +20,13 @@ drwxr-xr-x@ 10 cosmos  wheel  320 Nov 26 19:18 .shepherd
 -rw-r--r--@  1 cosmos  wheel   11 Nov 26 19:18 notes.txt
 # Shepherd start: claude-append
 2026-11-26T19:19:05-03:00
-binary: /private/tmp/claude-501/-Users-cosmos-shepherds/336e8fd4-4e86-46ea-a
+binary: <scratch>/bin-append/shepherd
+no checkpoint
+
+## Verdict
+RECONCILE
+no checkpoint
+freshness: record up to date (last Shepherd activity 2026-11-26 19:18, CURRENT/j
 [...truncated]
 ```
 
