@@ -14,12 +14,13 @@ export interface ResolvedValue {
 export interface ResolvedHeaderValue extends ResolvedValue {
 	/**
 	 * Set when the value came from `${env:...}`/`${cmd:...}` interpolation
-	 * (`mcpSecretEnvName(server, header)`). Claude and Codex export `actual`
-	 * into the child's environment under this name and emit an environment
-	 * reference, never the value; Antigravity writes resolved values into the
-	 * `0600` temporary overlay `.agents/mcp_config.json` at launch (per the
-	 * amended D-029) and redacted placeholders into preview resources without
-	 * writing to disk.
+	 * (`mcpSecretEnvName(server, header)`). On Claude and Codex, the runner
+	 * exports `actual` into the child's environment under this name and the
+	 * Claude/Codex adapters emit an environment reference, never the value. On
+	 * Antigravity, the runner does not export it and the adapter writes the
+	 * resolved value into the `0600` temporary overlay `.agents/mcp_config.json`
+	 * at launch (per the amended D-029) and redacted placeholders into preview
+	 * resources without writing to disk.
 	 */
 	secretEnv?: string;
 }

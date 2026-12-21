@@ -670,7 +670,9 @@ const KILL_GRACE_MS = 3000;
  * Everything one run owns (D-018): the shared abort signal, every child it
  * started (preparation, interpolation and backend), the resources it
  * created and its signal listeners. `close` terminates and awaits the
- * children, removes the resources and the listeners, on every exit path.
+ * children and removes the resources and listeners on normal exit, errors,
+ * and handled signals (`SIGHUP`, `SIGINT`, `SIGTERM`, `SIGQUIT`); `SIGKILL`,
+ * any other unhandled fatal signal, or a crash leaves the resources behind.
  */
 export class RunScope {
 	readonly #controller = new AbortController();
@@ -810,12 +812,15 @@ function childExitCode(child: Subprocess, exited: number): number {
 }
 
 /**
- * Create what the adapter asked for (D-019): an owner-only prompt file and a
- * unique, clean, owner-only directory for Claude's `TMPDIR`. Each directory
- * is registered for removal as soon as `mkdtemp` returns it. The runner
- * awaits this function rather than racing it against a signal, and a
- * registration on a closing or closed scope runs at once, so no resource
- * outlives the run.
+ * Create what the adapter asked for (D-019): an owner-only prompt file, a
+ * unique, clean, owner-only directory for Claude's `TMPDIR`, and an owner-only
+ * temporary overlay directory (`0600` files inside a `0700` directory). Each
+ * directory is registered for removal as soon as `mkdtemp` returns it. The
+ * runner awaits this function rather than racing it against a signal, and a
+ * registration on a closing or closed scope runs at once, so cleanup removes
+ * every resource on normal exit, errors, and handled signals (`SIGHUP`,
+ * `SIGINT`, `SIGTERM`, `SIGQUIT`); `SIGKILL`, any other unhandled fatal
+ * signal, or a crash leaves the resources behind.
  */
 export async function createResources(
 	needs: ResourceNeeds,
@@ -869,7 +874,13 @@ export interface InterpolationContext {
 
 export interface Interpolated {
 	mcp: Record<string, ResolvedMcpServer>;
-	/** Secrets to export into the backend's environment only (D-029). */
+	/**
+	 * Generated `TROUPE_MCP_*` secrets for Claude and Codex, exported by the
+	 * runner into the child's environment so those adapters can emit env
+	 * references (D-029). On `antigravity`, the adapter writes resolved values
+	 * to the `0600` temporary overlay file `.agents/mcp_config.json`, and
+	 * generated `TROUPE_MCP_*` variables are not exported to the `agy` child.
+	 */
 	env: Record<string, string>;
 }
 

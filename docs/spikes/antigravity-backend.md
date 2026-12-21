@@ -21,7 +21,7 @@ Question: how can Troupe launch Google Antigravity CLI (`agy`) as a first-class 
 3. **MCP servers (stdio and Streamable HTTP)**: Putting `.agents/mcp_config.json` inside the same `--add-dir <dir>` loads both stdio and Streamable HTTP MCP servers, with or without `--agent`:
    - **Stdio `cwd` is honored**: verified with a stdio MCP probe server recording `process.cwd()` equal to a distinct configured `cwd`.
    - **No `${VAR}` expansion**: `agy` 1.6.1 passes `${...}` strings literally in stdio `args`, stdio `env`, and HTTP `headers` (captured via a local HTTP server). Literal `${` in plain fields therefore does not require Claude's D-033 guard.
-   - **Interpolated HTTP header secrets**: because `agy` 1.6.1 does not expand `${VAR}` in HTTP headers, Troupe cannot pass HTTP secrets by environment reference. Instead, the resolved header value is written only into the owner-only (`0600`) temporary `.agents/mcp_config.json` inside the `0700` overlay directory. `RunScope` removes the overlay directory on normal exit, errors, and handled termination signals (`SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`), though not on `SIGKILL` or process crashes. Secrets never appear in `argv`, `displayArgv`, or `--show-prompt` previews.
+   - **Interpolated HTTP header secrets**: because `agy` 1.6.1 does not expand `${VAR}` in HTTP headers, Troupe cannot pass HTTP secrets by environment reference. Instead, the resolved header value is written only into the owner-only (`0600`) temporary `.agents/mcp_config.json` inside the `0700` overlay directory. `RunScope` removes the overlay directory on normal exit, errors, and handled termination signals (`SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`); `SIGKILL`, any other unhandled fatal signal, or a crash leaves the file behind. Secrets never appear in `argv`, `displayArgv`, or `--show-prompt` previews.
    - **Decision record**: See the 2026-12-21 amendment to D-029 in `missions/plans/agent-format/plan.md` for the approved exception and its known limits.
 4. **Modes, prompts, and flags**:
    - Interactive: `agy` (no initial prompt) or `agy --prompt-interactive=<prompt>` (inherited stdio).
@@ -29,7 +29,7 @@ Question: how can Troupe launch Google Antigravity CLI (`agy`) as a first-class 
    - Stream: `agy --output-format stream-json --print=<prompt>`.
    - Model & effort: `--model <id>`, `--effort <none|low|medium|high|xhigh|max>`.
    - Access: `read-only` -> `--mode plan --sandbox` (verified `--mode plan` refuses file writes and proposes a plan instead); `workspace-write` -> `--mode accept-edits --sandbox`; `full` -> `--dangerously-skip-permissions`.
-   - Native settings: `--settings <inline JSON>`. `statusLine` runs shell commands (`statusLine.command`) and `hooks` is disallowed in declarations; both are blocked in `native.antigravity.settings`.
+   - Native settings: `--settings <inline JSON>`. `statusLine` and `title` run shell commands (`statusLine.command`, `title.command`) and `hooks` is disallowed in declarations; all three are blocked in `native.antigravity.settings`.
 5. **Stream JSON format (`--output-format stream-json`)**:
    - Emits NDJSON with a top-level `"event"` discriminator:
      - `{"event":"init", "conversation_id":..., "init":{...}}`

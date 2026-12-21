@@ -20,8 +20,11 @@ import type { Interpolate, InterpolationContext } from "./run";
  *
  * Every leaf keeps its actual value paired with a redacted display. An
  * interpolated HTTP header value is marked with its D-029 variable and
- * returned in `env` for the backend's environment, so the adapters emit a
- * reference instead of the value.
+ * returned in `env`. On Claude and Codex, the runner exports `env` into the
+ * child's environment and those adapters emit an environment reference instead
+ * of the value; on `antigravity`, the adapter writes the resolved value to the
+ * `0600` temporary overlay file `.agents/mcp_config.json`, and the runner does
+ * not export generated `TROUPE_MCP_*` variables to the `agy` child.
  */
 export const interpolateMcp: Interpolate = async (servers, ctx) => {
 	const mcp: Record<string, ResolvedMcpServer> = {};
