@@ -1089,8 +1089,9 @@ async function lifecycle(
 				? {}
 				: { CODEX_HOME: prepared.codexHome }),
 			...prepared.env,
-			// Antigravity 1.6.1 does not expand ${VAR} in MCP headers; secrets
-			// travel only in the owner-only 0600 overlay file, not child env.
+			// Antigravity 1.6.1 does not expand ${VAR} in MCP headers, so skip
+			// adding generated TROUPE_MCP_* variables from interpolated.env
+			// (the child still inherits the launch environment).
 			...(backend === "antigravity" ? {} : interpolated.env),
 			...plan.env,
 		});

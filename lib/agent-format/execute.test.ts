@@ -1703,7 +1703,7 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		expect(streamResult.leftovers).toEqual([]);
 	});
 
-	test("interpolated HTTP MCP secrets stay off argv and child env, live in 0600 mcp_config.json, and are removed on exit", async () => {
+	test("interpolated HTTP MCP secrets stay off argv without adding generated TROUPE_MCP_* env vars, live in 0600 mcp_config.json, and are removed on exit", async () => {
 		const SECRET = "AGY_SECRET_TOKEN_XYZ";
 		const specWithMcp = agySpec({
 			mode: "print",
