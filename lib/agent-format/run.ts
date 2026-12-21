@@ -1,6 +1,6 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { constants as osConstants, tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import { z } from "zod";
 import { adapterFor } from "./adapters";
@@ -829,6 +829,24 @@ export async function createResources(
 		paths.promptFile = file;
 	}
 	if (needs.tmpDir) paths.tmpDir = await makeDir("troupe-tmp-");
+	if (needs.overlayFiles && Object.keys(needs.overlayFiles).length > 0) {
+		const dir = await makeDir("troupe-overlay-");
+		for (const [relativePath, content] of Object.entries(needs.overlayFiles)) {
+			if (!relativePath || isAbsolute(relativePath)) {
+				throw new Error(`overlay file path must be relative: ${relativePath}`);
+			}
+			const target = resolve(dir, relativePath);
+			if (target === dir || !target.startsWith(`${dir}/`)) {
+				throw new Error(
+					`overlay file path escapes overlay dir: ${relativePath}`,
+				);
+			}
+			await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+			await writeFile(target, content, { mode: 0o600, flag: "wx" });
+			await chmod(target, 0o600);
+		}
+		paths.overlayDir = dir;
+	}
 	return paths;
 }
 

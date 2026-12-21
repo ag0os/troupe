@@ -16,6 +16,7 @@ import type { Backend, McpServer } from "./types";
 export const PREVIEW_PLACEHOLDERS = {
 	promptFile: "<temp:prompt-file>",
 	tmpDir: "<temp:dir>",
+	overlayDir: "<temp:overlay-dir>",
 	env: (name: string) => `<redacted:env:${name}>`,
 	cmd: "<redacted:cmd>",
 } as const;
@@ -27,6 +28,9 @@ export function previewResourcePaths(needs: ResourceNeeds): ResourcePaths {
 		paths.promptFile = PREVIEW_PLACEHOLDERS.promptFile;
 	}
 	if (needs.tmpDir) paths.tmpDir = PREVIEW_PLACEHOLDERS.tmpDir;
+	if (needs.overlayFiles && Object.keys(needs.overlayFiles).length > 0) {
+		paths.overlayDir = PREVIEW_PLACEHOLDERS.overlayDir;
+	}
 	return paths;
 }
 

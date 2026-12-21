@@ -72,12 +72,15 @@ export interface ResourceNeeds {
 	promptFile?: string;
 	/** A unique clean directory exported as `TMPDIR`. */
 	tmpDir?: boolean;
+	/** Relative file paths and contents written (`0600`) inside an owner-only temp directory. */
+	overlayFiles?: Record<string, string>;
 }
 
 /** Real paths at launch, stable placeholders in preview. */
 export interface ResourcePaths {
 	promptFile?: string;
 	tmpDir?: string;
+	overlayDir?: string;
 }
 
 export interface CommandPlan {
