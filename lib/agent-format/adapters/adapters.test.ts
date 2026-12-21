@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mcpSecretEnvName } from "../command-text";
 import { parseAgentMarkdown } from "../schema";
-import { ADAPTERS, adapterFor, claudeAdapter, codexAdapter } from "./index";
+import {
+	ADAPTERS,
+	adapterFor,
+	antigravityAdapter,
+	claudeAdapter,
+	codexAdapter,
+} from "./index";
 import {
 	invocation,
 	literal,
@@ -16,6 +22,7 @@ import type { BackendAdapter, Invocation, ResourcePaths } from "./types";
 const PATHS: ResourcePaths = {
 	promptFile: "<prompt-file>",
 	tmpDir: "<tmpdir>",
+	overlayDir: "<overlay-dir>",
 };
 
 function argv(adapter: BackendAdapter, inv: Invocation): string[] {
@@ -25,6 +32,14 @@ const claude = (overrides: Partial<Invocation> = {}) =>
 	argv(claudeAdapter, invocation("claude", overrides));
 const codex = (overrides: Partial<Invocation> = {}) =>
 	argv(codexAdapter, invocation("codex", overrides));
+const antigravity = (overrides: Partial<Invocation> = {}) =>
+	argv(
+		antigravityAdapter,
+		invocation("antigravity", {
+			spec: spec({ backends: ["claude", "codex", "antigravity"] }),
+			...overrides,
+		}),
+	);
 
 /** The value following `flag`, for every occurrence. */
 function valuesOf(tokens: string[], flag: string): string[] {
@@ -37,15 +52,16 @@ describe("#1 contracts and id-based selection (D-002)", () => {
 	test("the selector returns one adapter per declared backend id", () => {
 		expect(adapterFor("claude")).toBe(claudeAdapter);
 		expect(adapterFor("codex")).toBe(codexAdapter);
-		expect(Object.keys(ADAPTERS)).toEqual(["claude", "codex"]);
+		expect(adapterFor("antigravity")).toBe(antigravityAdapter);
+		expect(Object.keys(ADAPTERS)).toEqual(["claude", "codex", "antigravity"]);
 		for (const [id, adapter] of Object.entries(ADAPTERS)) {
-			expect(adapter.id).toBe(id as "claude" | "codex");
+			expect(adapter.id).toBe(id as "claude" | "codex" | "antigravity");
 		}
 	});
 
 	test("an unknown id fails naming the known ids", () => {
 		expect(() => adapterFor("gemini")).toThrow(
-			'unknown backend "gemini" (known: claude, codex)',
+			'unknown backend "gemini" (known: claude, codex, antigravity)',
 		);
 	});
 
@@ -109,7 +125,13 @@ describe("#1 contracts and id-based selection (D-002)", () => {
 	});
 
 	test("adapter modules import no process, filesystem or spawn APIs", () => {
-		for (const file of ["claude.ts", "codex.ts", "shared.ts", "index.ts"]) {
+		for (const file of [
+			"antigravity.ts",
+			"claude.ts",
+			"codex.ts",
+			"shared.ts",
+			"index.ts",
+		]) {
 			const source = readFileSync(join(import.meta.dir, file), "utf8");
 			expect(source).not.toMatch(
 				/from "(node:)?(fs|child_process|os|process)(\/promises)?"|Bun\.(spawn|file|write)|process\.(env|cwd)/,
@@ -1047,5 +1069,278 @@ describe("passthrough opt-out fails closed (D-039)", () => {
 				codex({ spec: agent, passthrough: ["--x"], initialPrompt: "go" }),
 			).toContain("--x");
 		}
+	});
+});
+
+describe("antigravity adapter", () => {
+	const agySpec = (overrides: Partial<ReturnType<typeof spec>> = {}) =>
+		spec({ backends: ["claude", "codex", "antigravity"], ...overrides });
+
+	test("an agent declaring nothing emits no flags and requests no resources", () => {
+		const bare = agySpec({ systemPrompt: "" });
+		const inv = invocation("antigravity", { spec: bare, systemPrompt: "" });
+		expect(antigravityAdapter.resources(inv)).toEqual({});
+		const plan = antigravityAdapter.build(inv, {});
+		expect(plan.executable).toBe("agy");
+		expect(plan.argv).toEqual([]);
+		expect(plan.displayArgv).toEqual([]);
+		expect(plan.stdin).toBe("inherit");
+		expect(plan.stdout).toBe("inherit");
+		expect(plan.stderr).toBe("inherit");
+		expect(plan.env).toEqual({});
+	});
+
+	test("append system prompt builds an ephemeral overlay agent and selects it via --add-dir + --agent", () => {
+		const inv = invocation("antigravity", {
+			spec: agySpec({
+				id: "design:audit",
+				description: 'Audit: "strict"\nreview',
+			}),
+			systemPrompt: "Review carefully.",
+		});
+		const needs = antigravityAdapter.resources(inv);
+		const file = needs.overlayFiles?.[".agents/agents/troupe-design-audit.md"];
+		expect(file).toBe(
+			[
+				"---",
+				'name: "troupe-design-audit"',
+				'description: "Audit: \\"strict\\"\\nreview"',
+				"mainAgent: true",
+				"subagent: false",
+				"---",
+				"Review carefully.",
+				"",
+			].join("\n"),
+		);
+		expect(antigravityAdapter.build(inv, PATHS).argv).toEqual([
+			"--add-dir",
+			"<overlay-dir>",
+			"--agent",
+			"troupe-design-audit",
+		]);
+	});
+
+	test("missing overlayDir fails closed when overlay resources are required", () => {
+		expect(() =>
+			antigravityAdapter.build(
+				invocation("antigravity", { spec: agySpec() }),
+				{},
+			),
+		).toThrow(/overlayDir/);
+	});
+
+	test("promptMode replace fails closed in both resources and build; per-backend append works", () => {
+		const replace = agySpec({ promptMode: "replace" });
+		const inv = invocation("antigravity", { spec: replace });
+		expect(() => antigravityAdapter.resources(inv)).toThrow(
+			/promptMode "replace" is not supported on antigravity/,
+		);
+		expect(() => antigravityAdapter.build(inv, PATHS)).toThrow(
+			/promptMode "replace" is not supported on antigravity/,
+		);
+
+		const split = agySpec({
+			promptMode: {
+				claude: "replace",
+				codex: "replace",
+				antigravity: "append",
+			},
+		});
+		expect(antigravity({ spec: split, systemPrompt: "BODY" })).toEqual([
+			"--add-dir",
+			"<overlay-dir>",
+			"--agent",
+			"troupe-test-agent",
+		]);
+	});
+
+	test("model, effort, access, native settings/args, passthrough and modes map cleanly", () => {
+		const declared = agySpec({
+			systemPrompt: "",
+			model: { antigravity: "gemini-4-neon-high" },
+			effort: { antigravity: "xhigh" },
+			access: "workspace-write",
+			native: {
+				antigravity: {
+					settings: { showThinking: true },
+					args: [{ flag: "--no-server" }, { flag: "--disable-slash-commands" }],
+				},
+			},
+		});
+		const plan = antigravityAdapter.build(
+			invocation("antigravity", {
+				spec: declared,
+				systemPrompt: "",
+				mode: "stream",
+				passthrough: ["--continue"],
+				initialPrompt: "-dash-prompt",
+			}),
+			PATHS,
+		);
+		expect(plan.argv).toEqual([
+			"--model",
+			"gemini-4-neon-high",
+			"--effort",
+			"xhigh",
+			"--mode",
+			"accept-edits",
+			"--sandbox",
+			"--settings",
+			'{"showThinking":true}',
+			"--no-server",
+			"--disable-slash-commands",
+			"--continue",
+			"--output-format",
+			"stream-json",
+			"--print=-dash-prompt",
+		]);
+		expect(plan.stdin).toBe("ignore");
+		expect(plan.stdout).toBe("pipe");
+		expect(plan.stderr).toBe("inherit");
+	});
+
+	test.each([
+		["read-only", ["--mode", "plan", "--sandbox"]],
+		["workspace-write", ["--mode", "accept-edits", "--sandbox"]],
+		["full", ["--dangerously-skip-permissions"]],
+	] as const)("access %s maps to %p", (access, flags) => {
+		expect(
+			antigravity({
+				spec: agySpec({ access, systemPrompt: "" }),
+				systemPrompt: "",
+			}),
+		).toEqual([...flags]);
+	});
+
+	test("interactive initialPrompt uses --prompt-interactive=... and print uses --print=...", () => {
+		const bare = agySpec({ systemPrompt: "" });
+		expect(
+			antigravity({
+				spec: bare,
+				systemPrompt: "",
+				mode: "interactive",
+				initialPrompt: "-hello",
+			}),
+		).toEqual(["--prompt-interactive=-hello"]);
+		const printPlan = antigravityAdapter.build(
+			invocation("antigravity", {
+				spec: bare,
+				systemPrompt: "",
+				mode: "print",
+				initialPrompt: "hello",
+			}),
+			{},
+		);
+		expect(printPlan.argv).toEqual(["--print=hello"]);
+		expect(printPlan.stdin).toBe("ignore");
+		expect(printPlan.stdout).toBe("pipe");
+		expect(printPlan.stderr).toBe("pipe");
+	});
+
+	test("MCP servers write .agents/mcp_config.json with stdio cwd and HTTP headers, keeping secrets off argv", () => {
+		const mcp = {
+			stdio: {
+				command: literal("npx"),
+				args: [literal("mcp-tool"), literal("${LITERAL}")],
+				env: { TOKEN: { actual: "env-val", display: "<redacted:env:TOKEN>" } },
+				cwd: literal("/srv"),
+			},
+			http: {
+				url: literal("https://api.example.com/mcp"),
+				headers: {
+					Authorization: secret("Bearer s3cr3t", "http", "Authorization"),
+					"X-Plain": literal("v"),
+				},
+			},
+		};
+		const inv = invocation("antigravity", {
+			spec: agySpec({ systemPrompt: "" }),
+			systemPrompt: "",
+			mcp,
+		});
+		const needs = antigravityAdapter.resources(inv);
+		expect(Object.keys(needs.overlayFiles ?? {})).toEqual([
+			".agents/mcp_config.json",
+		]);
+		expect(
+			JSON.parse(needs.overlayFiles?.[".agents/mcp_config.json"] ?? ""),
+		).toEqual({
+			mcpServers: {
+				stdio: {
+					command: "npx",
+					args: ["mcp-tool", "${LITERAL}"],
+					env: { TOKEN: "env-val" },
+					cwd: "/srv",
+				},
+				http: {
+					url: "https://api.example.com/mcp",
+					headers: {
+						Authorization: "Bearer s3cr3t",
+						"X-Plain": "v",
+					},
+				},
+			},
+		});
+		const plan = antigravityAdapter.build(inv, PATHS);
+		expect(plan.argv).toEqual(["--add-dir", "<overlay-dir>"]);
+		expect(plan.argv.join(" ")).not.toContain("s3cr3t");
+		expect(plan.displayArgv.join(" ")).not.toContain("s3cr3t");
+	});
+
+	test("extraAllowRules are refused on antigravity", () => {
+		expect(() =>
+			antigravity({ extraAllowRules: { rules: ["Read(//a/**)"] } }),
+		).toThrow(/Claude-only and are not emulated on antigravity/);
+	});
+
+	test("passthrough: false fails closed on antigravity", () => {
+		expect(() =>
+			antigravity({
+				spec: agySpec({ passthrough: false }),
+				passthrough: ["--continue"],
+			}),
+		).toThrow(/declares passthrough: false/);
+	});
+
+	test("decoder streams agent_response text_delta to stdout and other events to stderr", () => {
+		const decoder = antigravityAdapter.decoder();
+		expect(decoder.line("   ")).toEqual([]);
+		expect(decoder.line('{"event":"init","conversation_id":"c1"}')).toEqual([
+			{ stream: "stderr", text: '{"event":"init","conversation_id":"c1"}\n' },
+		]);
+		expect(
+			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE"}}',
+			),
+		).toEqual([
+			{
+				stream: "stderr",
+				text: '{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE"}}\n',
+			},
+		]);
+		expect(
+			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Hel"}}',
+			),
+		).toEqual([{ stream: "stdout", text: "Hel" }]);
+		expect(
+			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"lo\\n"}}',
+			),
+		).toEqual([{ stream: "stdout", text: "lo\n" }]);
+		expect(decoder.end()).toEqual([]);
+
+		// Missing trailing newline gets finalized on end()
+		const noNewline = antigravityAdapter.decoder();
+		expect(
+			noNewline.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Hi"}}',
+			),
+		).toEqual([{ stream: "stdout", text: "Hi" }]);
+		expect(noNewline.end()).toEqual([{ stream: "stdout", text: "\n" }]);
+
+		expect(() => antigravityAdapter.decoder().line("{bad")).toThrow(
+			/malformed antigravity stream line/,
+		);
 	});
 });

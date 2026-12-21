@@ -1633,3 +1633,138 @@ describe("fake CLIs (AC #10; Design §9)", () => {
 		expect(real.stdout).toBe("hello from claude\n");
 	});
 });
+
+describe("antigravity end-to-end execution and overlay cleanup", () => {
+	const agySpec = (overrides: Partial<AgentSpec> = {}) =>
+		fixtureSpec({
+			backends: ["claude", "codex", "antigravity"],
+			...overrides,
+		});
+
+	test("preview emits <temp:overlay-dir> placeholder and touches no disk", async () => {
+		let stdout = "";
+		let stderr = "";
+		const parsed = parseCli(
+			agySpec({ mode: "print" }),
+			["--show-prompt", "--backend", "antigravity", "hello"],
+			{ cwd: workspace },
+		);
+		if (parsed.kind !== "run") throw new Error("expected run");
+		const code = await previewAgent(
+			agySpec({ mode: "print" }),
+			{},
+			parsed.invocation,
+			{
+				stdout: (text) => {
+					stdout += text;
+				},
+				stderr: (text) => {
+					stderr += text;
+				},
+				isDirectory: () => true,
+			},
+		);
+		expect(code).toBe(0);
+		expect(stderr).toBe("");
+		expect(stdout).toContain("Backend: antigravity\n");
+		expect(stdout).toContain(
+			'["agy","--add-dir","<temp:overlay-dir>","--agent","troupe-test-agent","--print=hello"]',
+		);
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("print and stream runs write 0600 overlay agent files and remove them on exit", async () => {
+		const printResult = await run(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "hi"],
+			{ prepare: () => ({ systemPromptFragments: ["EXTRA"] }) },
+		);
+		expect(printResult.code).toBe(0);
+		expect(printResult.stdout).toBe("agy result\n");
+		expect(printResult.leftovers).toEqual([]);
+		const [record] = readRecords(recordFile);
+		expect(record?.name).toBe("agy");
+		const agentFile =
+			record?.overlayFiles?.[".agents/agents/troupe-test-agent.md"];
+		expect(agentFile?.mode).toBe(0o600);
+		expect(agentFile?.path).toStartWith(tmpRoot);
+		expect(agentFile?.content).toContain(`SYSTEM${PROMPT_SEPARATOR}EXTRA`);
+		expect(existsSync(agentFile?.path ?? "")).toBe(false);
+
+		const streamResult = await run(agySpec({ mode: "stream" }), [
+			"--backend",
+			"antigravity",
+			"hi",
+		]);
+		expect(streamResult.code).toBe(0);
+		expect(streamResult.stdout).toBe("hello from antigravity\n");
+		expect(streamResult.stderr).toContain('"event":"init"');
+		expect(streamResult.stderr).toContain('"event":"result"');
+		expect(streamResult.leftovers).toEqual([]);
+	});
+
+	test("interpolated HTTP MCP secrets stay off argv and child env, live in 0600 mcp_config.json, and are removed on exit", async () => {
+		const SECRET = "AGY_SECRET_TOKEN_XYZ";
+		const specWithMcp = agySpec({
+			mode: "print",
+			mcp: {
+				api: {
+					url: "https://api.example.com/mcp",
+					headers: {
+						Authorization: "Bearer ${env:API_TOKEN}",
+						"X-Mode": "static",
+					},
+				},
+			},
+		});
+		const result = await run(
+			specWithMcp,
+			["--backend", "antigravity", "go"],
+			{},
+			{ env: { API_TOKEN: SECRET } },
+		);
+		expect(result.code).toBe(0);
+		expect(result.leftovers).toEqual([]);
+		const [record] = readRecords(recordFile);
+		expect(record?.argv.join(" ")).not.toContain(SECRET);
+		expect(record?.troupeEnv).toEqual({});
+		const mcpFile = record?.overlayFiles?.[".agents/mcp_config.json"];
+		expect(mcpFile?.mode).toBe(0o600);
+		expect(JSON.parse(mcpFile?.content ?? "")).toEqual({
+			mcpServers: {
+				api: {
+					url: "https://api.example.com/mcp",
+					headers: {
+						Authorization: `Bearer ${SECRET}`,
+						"X-Mode": "static",
+					},
+				},
+			},
+		});
+		expect(existsSync(mcpFile?.path ?? "")).toBe(false);
+		expect(result.stdout + result.stderr).not.toContain(SECRET);
+	});
+
+	test("createResources rejects overlay paths that escape the overlay directory", async () => {
+		const scope = new RunScope();
+		try {
+			await expect(
+				createResources(
+					{ overlayFiles: { "../escape.txt": "bad" } },
+					scope,
+					tmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { "/abs/file.txt": "bad" } },
+					scope,
+					tmpRoot,
+				),
+			).rejects.toThrow(/must be relative/);
+		} finally {
+			await scope.close();
+		}
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+});

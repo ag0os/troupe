@@ -1,12 +1,13 @@
 /**
- * Fake `claude` and `codex` executables for runner tests (Design §9). They
+ * Fake `claude`, `codex` and `agy` executables for runner tests (Design §9). They
  * record what they were launched with and play a scenario chosen by
  * `FAKE_SCENARIO`; no real backend ever runs.
  *
- * Both enforce what the real CLIs enforce and the runner must get right:
+ * Each enforces what the real CLI enforces and the runner must get right:
  * the fake Claude rejects `--print --output-format stream-json` without
- * `--verbose`, and the fake Codex rejects `exec` outside a Git worktree
- * without `--skip-git-repo-check`.
+ * `--verbose`, the fake Codex rejects `exec` outside a Git worktree
+ * without `--skip-git-repo-check`, and the fake Antigravity (`agy`) rejects
+ * `--agent <name>` when no `--add-dir` carries `.agents/agents/<name>.md`.
  *
  * The fake Codex also answers `debug prompt-input`, so the canary harness
  * can be shown to fail when delivery is wrong (B-010).
@@ -36,7 +37,7 @@ export type FakeScenario =
 
 /** One launch as the fake saw it. */
 export interface FakeRecord {
-	name: "claude" | "codex";
+	name: "claude" | "codex" | "agy";
 	argv: string[];
 	cwd: string;
 	/** `TMPDIR` in the child's environment. */
@@ -45,6 +46,11 @@ export interface FakeRecord {
 	tmpdirEntries: string[] | null;
 	/** Codex `model_instructions_file` as found at launch. */
 	promptFile?: { path: string; mode: number; content: string };
+	/** Antigravity `--add-dir` `.agents/` overlay files as found at launch. */
+	overlayFiles?: Record<
+		string,
+		{ path: string; mode: number; content: string }
+	>;
 	/** `TROUPE_*` variables in the child's environment. */
 	troupeEnv: Record<string, string>;
 	/** `CLAUDE_PROJECT_DIR` in the child's environment; absent when unset. */
@@ -53,9 +59,10 @@ export interface FakeRecord {
 	codexHome?: string;
 }
 
-function fakeSource(name: "claude" | "codex"): string {
+function fakeSource(name: "claude" | "codex" | "agy"): string {
 	return `#!${process.execPath}
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 const name = ${JSON.stringify(name)};
 const argv = process.argv.slice(2);
 const env = process.env;
@@ -78,6 +85,28 @@ const promptConfig = configs.find((value) => value.startsWith("model_instruction
 if (promptConfig) {
 	const path = JSON.parse(promptConfig.slice("model_instructions_file=".length));
 	record.promptFile = { path, mode: statSync(path).mode & 0o777, content: readFileSync(path, "utf8") };
+}
+if (name === "agy") {
+	const addDirs = argv.filter((_, i) => argv[i - 1] === "--add-dir");
+	const overlayFiles = {};
+	const walk = (base, dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) walk(base, full);
+			else {
+				overlayFiles[relative(base, full).replaceAll("\\\\", "/")] = {
+					path: full,
+					mode: statSync(full).mode & 0o777,
+					content: readFileSync(full, "utf8"),
+				};
+			}
+		}
+	};
+	for (const dir of addDirs) {
+		const agentsDir = join(dir, ".agents");
+		if (existsSync(agentsDir)) walk(dir, agentsDir);
+	}
+	if (Object.keys(overlayFiles).length > 0) record.overlayFiles = overlayFiles;
 }
 if (env.FAKE_RECORD) appendFileSync(env.FAKE_RECORD, JSON.stringify(record) + "\\n");
 
@@ -114,10 +143,17 @@ if (name === "codex" && argv[0] === "debug" && argv[1] === "prompt-input") {
 }
 
 const outputFormat = argv[argv.indexOf("--output-format") + 1];
-const stream = name === "claude"
-	? argv.includes("--output-format") && outputFormat === "stream-json"
-	: argv[0] === "exec" && argv.includes("--json");
-const print = name === "claude" ? argv.includes("--print") : argv[0] === "exec";
+const stream = name === "codex"
+	? argv[0] === "exec" && argv.includes("--json")
+	: argv.includes("--output-format") && outputFormat === "stream-json";
+const print = name === "claude"
+	? argv.includes("--print")
+	: name === "codex"
+		? argv[0] === "exec"
+		: argv.some((token) =>
+			token === "--print" || token === "-p" || token === "--prompt" ||
+			token.startsWith("--print=") || token.startsWith("--prompt=")
+		);
 if (name === "claude" && stream && argv.includes("--print") && !argv.includes("--verbose")) {
 	await fail("Error: When using --print, --output-format=stream-json requires --verbose");
 }
@@ -127,6 +163,16 @@ if (name === "codex" && argv[0] === "exec" && !argv.includes("--skip-git-repo-ch
 		await fail("Not inside a trusted directory and --skip-git-repo-check was not specified.");
 	}
 }
+if (name === "agy") {
+	const agentIndex = argv.indexOf("--agent");
+	if (agentIndex !== -1) {
+		const agentName = argv[agentIndex + 1];
+		const key = ".agents/agents/" + agentName + ".md";
+		if (!record.overlayFiles || !(key in record.overlayFiles)) {
+			await fail('error: unknown agent "' + agentName + '"');
+		}
+	}
+}
 
 const events = name === "claude"
 	? [
@@ -134,11 +180,17 @@ const events = name === "claude"
 		{ type: "assistant", message: { content: [{ type: "text", text: "hello from claude" }] } },
 		{ type: "result", subtype: "success" },
 	]
-	: [
-		{ type: "thread.started" },
-		{ type: "item.completed", item: { type: "agent_message", text: "hello from codex" } },
-		{ type: "turn.completed" },
-	];
+	: name === "codex"
+		? [
+			{ type: "thread.started" },
+			{ type: "item.completed", item: { type: "agent_message", text: "hello from codex" } },
+			{ type: "turn.completed" },
+		]
+		: [
+			{ event: "init", conversation_id: "fake-conv", init: { cwd: process.cwd() } },
+			{ event: "step_update", step_update: { conversation_id: "fake-conv", step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "hello from antigravity\\n" } },
+			{ event: "result", result: { conversation_id: "fake-conv", status: "SUCCESS", response: "hello from antigravity\\n" } },
+		];
 const line = (event) => JSON.stringify(event) + "\\n";
 
 switch (env.FAKE_SCENARIO ?? "ok") {
@@ -178,13 +230,14 @@ setInterval(() => {}, 1000);
 `;
 
 /**
- * Write `claude`, `codex` and `fake-sleeper` into `dir` and return it, for
- * use at the front of a test's `PATH`.
+ * Write `claude`, `codex`, `agy` and `fake-sleeper` into `dir` and return it,
+ * for use at the front of a test's `PATH`.
  */
 export function installFakeClis(dir: string): string {
 	for (const [file, source] of [
 		["claude", fakeSource("claude")],
 		["codex", fakeSource("codex")],
+		["agy", fakeSource("agy")],
 		["fake-sleeper", SLEEPER],
 	] as const) {
 		const path = join(dir, file);

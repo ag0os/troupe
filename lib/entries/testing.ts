@@ -1,4 +1,4 @@
-/** `troupe/testing`: fake `claude` and `codex` executables and their records. */
+/** `troupe/testing`: fake `claude`, `codex` and `agy` executables and their records. */
 export {
 	type FakeRecord,
 	type FakeScenario,
