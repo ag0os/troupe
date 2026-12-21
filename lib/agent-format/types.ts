@@ -1,4 +1,4 @@
-export const BACKENDS = ["claude", "codex"] as const;
+export const BACKENDS = ["claude", "codex", "antigravity"] as const;
 export type Backend = (typeof BACKENDS)[number];
 
 export const PROMPT_MODES = ["append", "replace"] as const;
@@ -56,11 +56,13 @@ export type McpServer = StdioMcpServer | HttpMcpServer;
 export interface Effort {
 	claude?: "low" | "medium" | "high" | "max";
 	codex?: "minimal" | "low" | "medium" | "high";
+	antigravity?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
 }
 
 export interface NativeDeclarations {
 	claude?: { args?: NativeArg[]; settings?: Record<string, unknown> };
 	codex?: { args?: NativeArg[]; config?: Record<string, unknown> };
+	antigravity?: { args?: NativeArg[]; settings?: Record<string, unknown> };
 }
 
 /** The frontmatter of an `agents/<ns>/<name>.md` declaration. */

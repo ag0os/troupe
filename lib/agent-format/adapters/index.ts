@@ -1,8 +1,10 @@
 import { BACKENDS, type Backend } from "../types";
+import { antigravityAdapter } from "./antigravity";
 import { claudeAdapter } from "./claude";
 import { codexAdapter } from "./codex";
 import type { BackendAdapter } from "./types";
 
+export { antigravityAdapter } from "./antigravity";
 export { claudeAdapter } from "./claude";
 export { codexAdapter } from "./codex";
 export type * from "./types";
@@ -11,6 +13,7 @@ export type * from "./types";
 export const ADAPTERS: Readonly<Record<Backend, BackendAdapter>> = {
 	claude: claudeAdapter,
 	codex: codexAdapter,
+	antigravity: antigravityAdapter,
 };
 
 /** The adapter for a backend id, or an error naming the known ids. */

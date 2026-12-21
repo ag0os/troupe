@@ -105,6 +105,7 @@ const sourceSchema = z.strictObject({
 				.strictObject({
 					claude: z.enum(PROMPT_MODES),
 					codex: z.enum(PROMPT_MODES),
+					antigravity: z.enum(PROMPT_MODES),
 				})
 				.partial(),
 		])
@@ -124,13 +125,14 @@ const sourceSchema = z.strictObject({
 		)
 		.optional(),
 	model: z
-		.strictObject({ claude: nonEmpty, codex: nonEmpty })
+		.strictObject({ claude: nonEmpty, codex: nonEmpty, antigravity: nonEmpty })
 		.partial()
 		.optional(),
 	effort: z
 		.strictObject({
 			claude: z.enum(["low", "medium", "high", "max"]),
 			codex: z.enum(["minimal", "low", "medium", "high"]),
+			antigravity: z.enum(["none", "low", "medium", "high", "xhigh", "max"]),
 		})
 		.partial()
 		.optional(),
@@ -150,6 +152,9 @@ const sourceSchema = z.strictObject({
 				.partial(),
 			codex: z
 				.strictObject({ args: z.array(nativeArg), config: opaque })
+				.partial(),
+			antigravity: z
+				.strictObject({ args: z.array(nativeArg), settings: opaque })
 				.partial(),
 		})
 		.partial()
@@ -243,6 +248,7 @@ export function parseAgentMarkdown(file: string, text: string): ParsedAgent {
 	checkBackends(backends, report);
 	checkFlags(data.flags ?? {}, report);
 	checkDeclaredBackendKeys(data, backends, report);
+	checkPromptModes(data.promptMode, backends, report);
 	const mcp = checkMcp(data.mcp ?? {}, backends, report);
 	checkNative(data.native ?? {}, report);
 	if (data.initialPrompt !== undefined) {
@@ -489,6 +495,25 @@ function checkDeclaredBackendKeys(
 	}
 }
 
+const ANTIGRAVITY_REPLACE_UNSUPPORTED =
+	'promptMode "replace" is not supported on antigravity (agy has no prompt-only replace flag and excludeDefaultComponents strips default tools); use promptMode: { antigravity: append }';
+
+function checkPromptModes(
+	promptMode: SourceData["promptMode"],
+	backends: readonly Backend[],
+	report: Report,
+) {
+	if (!backends.includes("antigravity") || promptMode === undefined) return;
+	if (promptMode === "replace") {
+		report(["promptMode"], ANTIGRAVITY_REPLACE_UNSUPPORTED);
+	} else if (
+		typeof promptMode === "object" &&
+		promptMode.antigravity === "replace"
+	) {
+		report(["promptMode", "antigravity"], ANTIGRAVITY_REPLACE_UNSUPPORTED);
+	}
+}
+
 function checkMcp(
 	servers: Record<string, unknown>,
 	backends: readonly Backend[],
@@ -650,6 +675,16 @@ const CODEX_PROMPT_KEYS = new Set([
 	"instructions",
 	"experimental_instructions_file",
 ]);
+const ANTIGRAVITY_MODE_AND_PROMPT_FLAGS = new Set([
+	"-p",
+	"--print",
+	"--prompt",
+	"-i",
+	"--prompt-interactive",
+	"--output-format",
+	"--input-format",
+]);
+const ANTIGRAVITY_COMMAND_SETTINGS = new Set(["statusLine"]);
 
 /**
  * The D-013 guards on authored native declarations, as `field: message`
@@ -675,6 +710,9 @@ function checkNative(
 	if (native.codex?.args) {
 		checkNativeArgs("codex", native.codex.args, report);
 	}
+	if (native.antigravity?.args) {
+		checkNativeArgs("antigravity", native.antigravity.args, report);
+	}
 	for (const key of Object.keys(native.claude?.settings ?? {})) {
 		if (key === "hooks") {
 			report(
@@ -683,6 +721,16 @@ function checkNative(
 			);
 		} else if (CLAUDE_COMMAND_SETTINGS.has(key)) {
 			report(["native", "claude", "settings", key], COMMAND_HOOK);
+		}
+	}
+	for (const key of Object.keys(native.antigravity?.settings ?? {})) {
+		if (key === "hooks") {
+			report(
+				["native", "antigravity", "settings", key],
+				"lifecycle hooks are not supported in agent declarations",
+			);
+		} else if (ANTIGRAVITY_COMMAND_SETTINGS.has(key)) {
+			report(["native", "antigravity", "settings", key], COMMAND_HOOK);
 		}
 	}
 	for (const key of Object.keys(native.codex?.config ?? {})) {
@@ -759,6 +807,18 @@ function reservedArgProblem(
 		}
 		if (flag === "--settings") {
 			return '"--settings" is reserved: declare settings under native.claude.settings';
+		}
+		return undefined;
+	}
+	if (backend === "antigravity") {
+		if (flag === "--agent") {
+			return '"--agent" is reserved: prompt transport comes from promptMode and the body';
+		}
+		if (flag === "--settings") {
+			return '"--settings" is reserved: declare settings under native.antigravity.settings';
+		}
+		if (ANTIGRAVITY_MODE_AND_PROMPT_FLAGS.has(flag)) {
+			return `"${flag}" is reserved: mode and prompt transport are owned by the runner`;
 		}
 		return undefined;
 	}

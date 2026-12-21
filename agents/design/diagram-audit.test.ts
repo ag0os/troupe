@@ -129,7 +129,7 @@ const SUBJECTS: Record<string, Subject> = {
 };
 
 const IDS = Object.keys(SUBJECTS);
-const BACKENDS: Backend[] = ["claude", "codex"];
+const BACKENDS = ["claude", "codex"] as const satisfies readonly Backend[];
 
 const agents = new Map<string, LoadedAgent>();
 let root: string;
