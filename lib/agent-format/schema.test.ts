@@ -902,4 +902,14 @@ native:
 			/lifecycle hook/,
 		);
 	});
+
+	test("rejects title command-running setting on antigravity", () => {
+		expectIssue(
+			md(
+				`${agy}\nnative:\n  antigravity:\n    settings:\n      title: { command: "id" }`,
+			),
+			"native.antigravity.settings.title",
+			/lifecycle hook/,
+		);
+	});
 });

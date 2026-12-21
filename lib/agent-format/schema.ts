@@ -684,7 +684,7 @@ const ANTIGRAVITY_MODE_AND_PROMPT_FLAGS = new Set([
 	"--output-format",
 	"--input-format",
 ]);
-const ANTIGRAVITY_COMMAND_SETTINGS = new Set(["statusLine"]);
+const ANTIGRAVITY_COMMAND_SETTINGS = new Set(["statusLine", "title"]);
 
 /**
  * The D-013 guards on authored native declarations, as `field: message`
