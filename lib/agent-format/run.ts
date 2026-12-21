@@ -613,7 +613,12 @@ export async function previewAndExit(
 // Execution (B-006, D-018, D-019, Design §5)
 // ---------------------------------------------------------------------------
 
-const SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
+const SIGNAL_NUMBERS = {
+	SIGHUP: 1,
+	SIGINT: 2,
+	SIGQUIT: 3,
+	SIGTERM: 15,
+} as const;
 export type RunnerSignal = keyof typeof SIGNAL_NUMBERS;
 const RUNNER_SIGNALS = Object.keys(SIGNAL_NUMBERS) as RunnerSignal[];
 
@@ -622,7 +627,7 @@ export type SignalSource = (
 	handler: (signal: RunnerSignal) => void,
 ) => () => void;
 
-/** This process's SIGHUP, SIGINT and SIGTERM. */
+/** This process's SIGHUP, SIGINT, SIGQUIT and SIGTERM. */
 const processSignals: SignalSource = (handler) => {
 	const listeners = RUNNER_SIGNALS.map((name) => {
 		const listener = () => handler(name);

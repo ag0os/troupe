@@ -1054,6 +1054,24 @@ describe("signals in the hard windows (AC #4, #8; D-018)", () => {
 		expect(signals.state.subscribed).toBe(0);
 	});
 
+	test("SIGQUIT during the backend exits 131 after cleanup", async () => {
+		const signals = fakeSignals();
+		const { pending, diagnose } = startRun(
+			fixtureSpec({ mode: "stream" }),
+			[],
+			{},
+			{ scenario: "hang", signals: signals.source },
+		);
+		const pid = await waitForFile(pidFile, { diagnose });
+		expect(readdirSync(tmpRoot)).toHaveLength(1);
+		signals.send("SIGQUIT");
+		const result = await pending;
+		expect(result.code).toBe(131);
+		expect(isAlive(pid)).toBe(false);
+		expect(result.leftovers).toEqual([]);
+		expect(signals.state.subscribed).toBe(0);
+	});
+
 	test("a child that ignores SIGTERM is killed after the grace period", async () => {
 		const signals = fakeSignals();
 		const { pending, diagnose } = startRun(
@@ -1828,5 +1846,30 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		}
 		expect(existsSync(join(tmpRoot, "escape.txt"))).toBe(false);
 		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("SIGQUIT during an antigravity run terminates the backend, removes the overlay directory, and exits 131", async () => {
+		const signals = fakeSignals();
+		const { pending, diagnose } = startRun(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "go"],
+			{},
+			{ scenario: "hang", signals: signals.source },
+		);
+		const pid = await waitForFile(pidFile, { diagnose });
+		const entries = readdirSync(tmpRoot);
+		expect(entries).toHaveLength(1);
+		const overlayDir = join(tmpRoot, entries[0] ?? "");
+		expect(entries[0]).toStartWith("troupe-overlay-");
+		expect(
+			existsSync(join(overlayDir, ".agents/agents/troupe-test-agent.md")),
+		).toBe(true);
+		signals.send("SIGQUIT");
+		const result = await pending;
+		expect(result.code).toBe(131);
+		expect(isAlive(pid)).toBe(false);
+		expect(existsSync(overlayDir)).toBe(false);
+		expect(result.leftovers).toEqual([]);
+		expect(signals.state.subscribed).toBe(0);
 	});
 });
