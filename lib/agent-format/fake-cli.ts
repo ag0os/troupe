@@ -7,7 +7,9 @@
  * the fake Claude rejects `--print --output-format stream-json` without
  * `--verbose`, the fake Codex rejects `exec` outside a Git worktree
  * without `--skip-git-repo-check`, and the fake Antigravity (`agy`) rejects
- * `--agent <name>` when no `--add-dir` carries `.agents/agents/<name>.md`.
+ * unknown flags, positional arguments, empty print prompts, conflicting
+ * suffixed `--model`/`--effort` pairs, and `--agent <name>` when no
+ * `--add-dir` carries `.agents/agents/<name>.md`.
  *
  * The fake Codex also answers `debug prompt-input`, so the canary harness
  * can be shown to fail when delivery is wrong (B-010).
@@ -51,6 +53,8 @@ export interface FakeRecord {
 		string,
 		{ path: string; mode: number; content: string }
 	>;
+	/** Antigravity `--add-dir` `.agents/` overlay subdirectories as found at launch. */
+	overlayDirs?: Record<string, { path: string; mode: number }>;
 	/** `TROUPE_*` variables in the child's environment. */
 	troupeEnv: Record<string, string>;
 	/** `CLAUDE_PROJECT_DIR` in the child's environment; absent when unset. */
@@ -86,10 +90,112 @@ if (promptConfig) {
 	const path = JSON.parse(promptConfig.slice("model_instructions_file=".length));
 	record.promptFile = { path, mode: statSync(path).mode & 0o777, content: readFileSync(path, "utf8") };
 }
+const AGY_VALUE_FLAGS = new Set([
+	"--add-dir",
+	"--agent",
+	"--conversation",
+	"-r",
+	"--resume",
+	"--effort",
+	"--hub-port",
+	"--input-format",
+	"--json-schema",
+	"--log-file",
+	"--mode",
+	"--model",
+	"--output-format",
+	"-p",
+	"--print",
+	"--prompt",
+	"--print-timeout",
+	"--project",
+	"-i",
+	"--prompt-interactive",
+	"--settings",
+]);
+const AGY_BOOL_FLAGS = new Set([
+	"-c",
+	"--continue",
+	"--dangerously-skip-permissions",
+	"--disable-slash-commands",
+	"--hub",
+	"--new-project",
+	"--no-server",
+	"--remote-agent",
+	"--remote-control",
+	"--sandbox",
+	"--server",
+]);
+const agyState = {
+	addDirs: [],
+	agent: undefined,
+	model: undefined,
+	effort: undefined,
+	outputFormat: undefined,
+	printPrompt: undefined,
+	hasPrint: false,
+	error: undefined,
+};
 if (name === "agy") {
-	const addDirs = argv.filter((_, i) => argv[i - 1] === "--add-dir");
+	for (let i = 0; i < argv.length; i++) {
+		const token = argv[i];
+		if (token === "--") {
+			if (i + 1 < argv.length) {
+				agyState.error =
+					"Error: unexpected argument " +
+					JSON.stringify(argv[i + 1]) +
+					". Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin";
+			}
+			break;
+		}
+		if (!token.startsWith("-") || token === "-") {
+			agyState.error =
+				"Error: unexpected argument " +
+				JSON.stringify(token) +
+				". Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin";
+			break;
+		}
+		const eq = token.indexOf("=");
+		const flag = eq === -1 ? token : token.slice(0, eq);
+		if (AGY_VALUE_FLAGS.has(flag)) {
+			let value;
+			if (eq !== -1) {
+				value = token.slice(eq + 1);
+			} else if (i + 1 < argv.length) {
+				value = argv[++i];
+			} else {
+				agyState.error = "flag needs an argument: " + flag;
+				break;
+			}
+			if (flag === "--add-dir") agyState.addDirs.push(value);
+			else if (flag === "--agent") agyState.agent = value;
+			else if (flag === "--model") agyState.model = value;
+			else if (flag === "--effort") agyState.effort = value;
+			else if (flag === "--output-format") agyState.outputFormat = value;
+			else if (flag === "-p" || flag === "--print" || flag === "--prompt") {
+				agyState.hasPrint = true;
+				agyState.printPrompt = value;
+			}
+		} else if (AGY_BOOL_FLAGS.has(flag)) {
+			if (eq !== -1) {
+				const raw = token.slice(eq + 1);
+				if (raw !== "true" && raw !== "false") {
+					agyState.error = "invalid boolean value " + JSON.stringify(raw) + " for " + flag;
+					break;
+				}
+			}
+		} else {
+			agyState.error = "flags provided but not defined: " + flag;
+			break;
+		}
+	}
 	const overlayFiles = {};
+	const overlayDirs = {};
 	const walk = (base, dir) => {
+		overlayDirs[relative(base, dir).replaceAll("\\\\", "/")] = {
+			path: dir,
+			mode: statSync(dir).mode & 0o777,
+		};
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name);
 			if (entry.isDirectory()) walk(base, full);
@@ -102,11 +208,12 @@ if (name === "agy") {
 			}
 		}
 	};
-	for (const dir of addDirs) {
+	for (const dir of agyState.addDirs) {
 		const agentsDir = join(dir, ".agents");
 		if (existsSync(agentsDir)) walk(dir, agentsDir);
 	}
 	if (Object.keys(overlayFiles).length > 0) record.overlayFiles = overlayFiles;
+	if (Object.keys(overlayDirs).length > 0) record.overlayDirs = overlayDirs;
 }
 if (env.FAKE_RECORD) appendFileSync(env.FAKE_RECORD, JSON.stringify(record) + "\\n");
 
@@ -142,18 +249,19 @@ if (name === "codex" && argv[0] === "debug" && argv[1] === "prompt-input") {
 	process.exit(0);
 }
 
-const outputFormat = argv[argv.indexOf("--output-format") + 1];
+const outputFormat = name === "agy"
+	? agyState.outputFormat
+	: argv[argv.indexOf("--output-format") + 1];
 const stream = name === "codex"
 	? argv[0] === "exec" && argv.includes("--json")
-	: argv.includes("--output-format") && outputFormat === "stream-json";
+	: name === "agy"
+		? agyState.outputFormat === "stream-json"
+		: argv.includes("--output-format") && outputFormat === "stream-json";
 const print = name === "claude"
 	? argv.includes("--print")
 	: name === "codex"
 		? argv[0] === "exec"
-		: argv.some((token) =>
-			token === "--print" || token === "-p" || token === "--prompt" ||
-			token.startsWith("--print=") || token.startsWith("--prompt=")
-		);
+		: agyState.hasPrint;
 if (name === "claude" && stream && argv.includes("--print") && !argv.includes("--verbose")) {
 	await fail("Error: When using --print, --output-format=stream-json requires --verbose");
 }
@@ -164,12 +272,31 @@ if (name === "codex" && argv[0] === "exec" && !argv.includes("--skip-git-repo-ch
 	}
 }
 if (name === "agy") {
-	const agentIndex = argv.indexOf("--agent");
-	if (agentIndex !== -1) {
-		const agentName = argv[agentIndex + 1];
-		const key = ".agents/agents/" + agentName + ".md";
+	if (agyState.error) {
+		await fail(agyState.error);
+	}
+	if (agyState.hasPrint && agyState.printPrompt === "") {
+		await fail("error: Error: empty prompt");
+	}
+	if (agyState.model !== undefined && agyState.effort !== undefined) {
+		const suffix = /-(none|low|medium|high|xhigh|max)$/.exec(agyState.model);
+		if (suffix && suffix[1] !== agyState.effort) {
+			await fail(
+				'invalid model selection (--model "' +
+					agyState.model +
+					'" --effort "' +
+					agyState.effort +
+					'"): --model ' +
+					agyState.model +
+					" conflicts with --effort=" +
+					agyState.effort,
+			);
+		}
+	}
+	if (agyState.agent !== undefined) {
+		const key = ".agents/agents/" + agyState.agent + ".md";
 		if (!record.overlayFiles || !(key in record.overlayFiles)) {
-			await fail('error: unknown agent "' + agentName + '"');
+			await fail('error: unknown agent "' + agyState.agent + '"');
 		}
 	}
 }

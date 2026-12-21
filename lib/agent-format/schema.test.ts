@@ -847,6 +847,17 @@ native:
 		});
 	});
 
+	test.each(["none", "low", "medium", "high", "xhigh", "max"] as const)(
+		"accepts antigravity effort level %s",
+		(effort) => {
+			const parsed = parseAgentMarkdown(
+				FILE,
+				md(`${agy}\neffort:\n  antigravity: ${effort}`),
+			);
+			expect(parsed.source.effort?.antigravity).toBe(effort);
+		},
+	);
+
 	test("rejects promptMode replace on antigravity (scalar and per-backend), allows per-backend append", () => {
 		expectIssue(
 			md(`${agy}\npromptMode: replace`),

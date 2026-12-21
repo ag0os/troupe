@@ -1320,6 +1320,26 @@ describe("antigravity adapter", () => {
 		]);
 		expect(
 			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"tool","text_delta":"ignored"}}',
+			),
+		).toEqual([
+			{
+				stream: "stderr",
+				text: '{"event":"step_update","step_update":{"step_type":"tool","text_delta":"ignored"}}\n',
+			},
+		]);
+		expect(
+			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"user_input","text_delta":"ignored"}}',
+			),
+		).toEqual([
+			{
+				stream: "stderr",
+				text: '{"event":"step_update","step_update":{"step_type":"user_input","text_delta":"ignored"}}\n',
+			},
+		]);
+		expect(
+			decoder.line(
 				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Hel"}}',
 			),
 		).toEqual([{ stream: "stdout", text: "Hel" }]);
@@ -1328,7 +1348,31 @@ describe("antigravity adapter", () => {
 				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"lo\\n"}}',
 			),
 		).toEqual([{ stream: "stdout", text: "lo\n" }]);
+		expect(
+			decoder.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":""}}',
+			),
+		).toEqual([
+			{
+				stream: "stderr",
+				text: '{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":""}}\n',
+			},
+		]);
 		expect(decoder.end()).toEqual([]);
+
+		// An empty text_delta alone goes to stderr and emits nothing on end()
+		const emptyOnly = antigravityAdapter.decoder();
+		expect(
+			emptyOnly.line(
+				'{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":""}}',
+			),
+		).toEqual([
+			{
+				stream: "stderr",
+				text: '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":""}}\n',
+			},
+		]);
+		expect(emptyOnly.end()).toEqual([]);
 
 		// Missing trailing newline gets finalized on end()
 		const noNewline = antigravityAdapter.decoder();

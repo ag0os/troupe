@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { errorLineFinish } from "./__fixtures__/error-finish";
+import { antigravityAdapter } from "./adapters/antigravity";
 import { claudeAdapter } from "./adapters/claude";
 import { spec as fixtureSpec } from "./adapters/test-fixtures";
 import type { BackendAdapter, StreamDecoder } from "./adapters/types";
@@ -1652,6 +1653,69 @@ describe("fake CLIs (AC #10; Design §9)", () => {
 		expect(real.code).toBe(0);
 		expect(real.stdout).toBe("hello from claude\n");
 	});
+
+	test("the fake agy rejects unknown flags, positional arguments, empty print prompts, and conflicting suffixed model/effort pairs", () => {
+		const env = { ...process.env, FAKE_RECORD: recordFile };
+		const runAgy = (argv: string[]) =>
+			Bun.spawnSync([join(bin, "agy"), ...argv], { env });
+
+		for (const args of [
+			["--bogus-flag", "--print=hi"],
+			["--bogus=1", "--print=hi"],
+			["-z", "--print=hi"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("not defined");
+		}
+
+		for (const args of [
+			["--print=hi", "stray-positional"],
+			["--", "after-dash"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("unexpected argument");
+		}
+
+		for (const args of [
+			["--print="],
+			["--print", ""],
+			["-p", ""],
+			["--prompt="],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("empty prompt");
+		}
+
+		for (const args of [
+			["--model", "gemini-4-hydrogen-low", "--effort", "high", "--print=hi"],
+			["--model=gemini-4-neon-xhigh", "--effort=none", "--print=hi"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("conflicts with --effort=");
+		}
+
+		for (const args of [
+			["--model", "gemini-4-hydrogen", "--effort", "low", "--print=hi"],
+			["--model", "gemini-4-hydrogen-low", "--effort", "low", "--print=hi"],
+			[
+				"--no-server",
+				"--sandbox",
+				"--mode",
+				"plan",
+				"--model=gemini-4-neon",
+				"--effort=xhigh",
+				"--print=hi",
+			],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(0);
+			expect(String(result.stdout)).toBe("agy result\n");
+		}
+	});
 });
 
 describe("antigravity end-to-end execution and overlay cleanup", () => {
@@ -1704,6 +1768,8 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		expect(printResult.leftovers).toEqual([]);
 		const [record] = readRecords(recordFile);
 		expect(record?.name).toBe("agy");
+		expect(record?.overlayDirs?.[".agents"]?.mode).toBe(0o700);
+		expect(record?.overlayDirs?.[".agents/agents"]?.mode).toBe(0o700);
 		const agentFile =
 			record?.overlayFiles?.[".agents/agents/troupe-test-agent.md"];
 		expect(agentFile?.mode).toBe(0o600);
@@ -1804,6 +1870,10 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 			if (!paths.overlayDir) throw new Error("expected overlayDir");
 			overlayDir = paths.overlayDir;
 			expect(isAbsolute(overlayDir)).toBe(true);
+			expect(statSync(join(overlayDir, ".agents")).mode & 0o777).toBe(0o700);
+			expect(statSync(join(overlayDir, ".agents/agents")).mode & 0o777).toBe(
+				0o700,
+			);
 			overlayFile = join(overlayDir, ".agents/agents/a.md");
 			expect(statSync(overlayFile).mode & 0o777).toBe(0o600);
 			expect(readFileSync(overlayFile, "utf8")).toBe("overlay body");
@@ -1871,5 +1941,32 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		expect(existsSync(overlayDir)).toBe(false);
 		expect(result.leftovers).toEqual([]);
 		expect(signals.state.subscribed).toBe(0);
+	});
+
+	test("a mismatched --agent name and overlay filename fails with unknown-agent diagnostic and cleans up", async () => {
+		const mismatched: BackendAdapter = {
+			...antigravityAdapter,
+			build(inv, paths) {
+				const plan = antigravityAdapter.build(inv, paths);
+				const rename = (argv: string[]) =>
+					argv.map((token, i) =>
+						argv[i - 1] === "--agent" ? "troupe-wrong-agent" : token,
+					);
+				return {
+					...plan,
+					argv: rename(plan.argv),
+					displayArgv: rename(plan.displayArgv),
+				};
+			},
+		};
+		const result = await run(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "hi"],
+			{},
+			{ adapterFor: () => mismatched },
+		);
+		expect(result.code).not.toBe(0);
+		expect(result.stderr).toContain('unknown agent "troupe-wrong-agent"');
+		expect(result.leftovers).toEqual([]);
 	});
 });
