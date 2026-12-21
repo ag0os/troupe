@@ -157,6 +157,8 @@ Native arguments are added before the user's post-`--` tail. The adapter owns fi
 
 A stdio MCP `cwd` works on Codex and Antigravity, not Claude. Compilation rejects it if Claude is among the declared backends. Claude expands `${...}` in its MCP JSON, so for Claude-declared agents compilation also rejects a literal `${` that is not one of Troupe's supported secret references.
 
+On Antigravity, headless (`print` and `stream`) runs auto-deny MCP tool calls and still exit `0` unless the declaration sets `access: full` or configures an explicit `permissions.allow` rule under `native.antigravity.settings` (for example `permissions: { allow: ["mcp(<server>/*)"] }`). Troupe does not add MCP allow rules automatically.
+
 ## MCP servers and secrets
 
 An MCP server uses either stdio transport:
