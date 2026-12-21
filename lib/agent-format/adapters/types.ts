@@ -13,10 +13,13 @@ export interface ResolvedValue {
 /** An MCP HTTP header value, the only leaf that may be a secret (D-029). */
 export interface ResolvedHeaderValue extends ResolvedValue {
 	/**
-	 * Set when the value came from `${env:...}`/`${cmd:...}` interpolation:
-	 * the runner exports `actual` into the child's environment under this
-	 * name, which must equal `mcpSecretEnvName(server, header)`, and the
-	 * adapter emits a reference, never the value.
+	 * Set when the value came from `${env:...}`/`${cmd:...}` interpolation
+	 * (`mcpSecretEnvName(server, header)`). Claude and Codex export `actual`
+	 * into the child's environment under this name and emit an environment
+	 * reference, never the value; Antigravity writes resolved values into the
+	 * `0600` temporary overlay `.agents/mcp_config.json` at launch (per the
+	 * amended D-029) and redacted placeholders into preview resources without
+	 * writing to disk.
 	 */
 	secretEnv?: string;
 }

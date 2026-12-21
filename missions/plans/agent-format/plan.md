@@ -113,9 +113,10 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
 
 - **D-014 - Access mappings are explicit and coarse**
   - Decision: `read-only` maps to Claude plan/Codex read-only; `workspace-write` to Claude accept-edits/Codex workspace-write; `full` to each backend's bypass. Absence emits nothing.
+  - Extension (2026-12-21, proposed by the author, open for the owner in the pull request): on `antigravity`, `read-only` maps to `--mode plan --sandbox`, `workspace-write` maps to `--mode accept-edits --sandbox`, and `full` maps to `--dangerously-skip-permissions`. Absence emits nothing.
   - Alternatives: Prose, unconditional defaults, or fine-rule emulation.
   - Why: D-004/D-006.
-  - Decided by: planner-proposed
+  - Decided by: planner-proposed (Claude and Codex); `antigravity` mapping proposed by the author, 2026-12-21, open for the owner in the pull request
 
 - **D-015 - Extensions return runner data, never backend commands**
   - Decision: Use templates for ordinary agents and siblings only for launch IO, workspace composition, early exits, validated invocation overrides, or print finishing. Extensions use runner-owned command execution and never parse framework flags/build argv/spawn a backend.
@@ -200,6 +201,7 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
   - Alternatives: Literal header values on argv as today (visible in `ps` for the life of the process); a local credential proxy such as Executor (executor.sh), which holds credentials in its own sandbox and exposes one MCP endpoint to every agent, so no agent declaration carries a secret at all. Executor is recorded as a candidate follow-up for personas:github, not part of this plan.
   - Why: The user chose it at the human gate (2026-09-30) after independent-review finding 12 and the Risks entry. The evidence verifies literal header mapping only, so Step 2 carries one experiment that verifies both env-reference forms on the installed CLIs before the adapters rely on them; a failed experiment halts per "Backend drift".
   - Decided by: the user, 2026-09-30, human gate
+  - Amendment (2026-12-21, `antigravity` exception): Claude and Codex are unchanged. On the `antigravity` backend, because `agy` 1.6.1 does not expand environment references in MCP configuration, a resolved interpolated header value is written to the runner's temporary overlay file `.agents/mcp_config.json` (mode `0600`, directory `0700`, removed on normal exit, errors, and `HUP`, `INT`, `TERM`, `QUIT`), is not on `argv`, and is not placed in generated `TROUPE_MCP_*` variables. Known limits: the overlay is passed with `--add-dir`, so the agent can read that file (observed in review under `read-only`) and what it prints can stay in `agy`'s saved transcript; a hard kill of the runner leaves the file. Decided by: the user, 2026-12-21.
 
 - **D-030 - Preview exits are diagnostics** *(Added 2026-09-30 after review)*
   - Decision: In `--show-prompt`, an early exit from `prepare` is reported on stderr and the process exits 1 regardless of the declared code.
