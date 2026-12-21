@@ -4,12 +4,14 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { errorLineFinish } from "./__fixtures__/error-finish";
 import { claudeAdapter } from "./adapters/claude";
 import { spec as fixtureSpec } from "./adapters/test-fixtures";
@@ -1765,6 +1767,66 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		} finally {
 			await scope.close();
 		}
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("createResources supports a relative tmpRoot for valid nested overlay files and cleans up on close", async () => {
+		const relativeTmpRoot = relative(process.cwd(), tmpRoot);
+		expect(isAbsolute(relativeTmpRoot)).toBe(false);
+		const scope = new RunScope();
+		let overlayDir = "";
+		let overlayFile = "";
+		try {
+			const paths = await createResources(
+				{ overlayFiles: { ".agents/agents/a.md": "overlay body" } },
+				scope,
+				relativeTmpRoot,
+			);
+			expect(paths.overlayDir).toBeDefined();
+			if (!paths.overlayDir) throw new Error("expected overlayDir");
+			overlayDir = paths.overlayDir;
+			expect(isAbsolute(overlayDir)).toBe(true);
+			overlayFile = join(overlayDir, ".agents/agents/a.md");
+			expect(statSync(overlayFile).mode & 0o777).toBe(0o600);
+			expect(readFileSync(overlayFile, "utf8")).toBe("overlay body");
+		} finally {
+			await scope.close();
+		}
+		expect(existsSync(overlayFile)).toBe(false);
+		expect(existsSync(overlayDir)).toBe(false);
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("createResources rejects escaping overlay paths under a relative tmpRoot with no leftovers", async () => {
+		const relativeTmpRoot = relative(process.cwd(), tmpRoot);
+		expect(isAbsolute(relativeTmpRoot)).toBe(false);
+		const scope = new RunScope();
+		try {
+			await expect(
+				createResources(
+					{ overlayFiles: { "../escape.txt": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { ".": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { "/abs/file.txt": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/must be relative/);
+		} finally {
+			await scope.close();
+		}
+		expect(existsSync(join(tmpRoot, "escape.txt"))).toBe(false);
 		expect(readdirSync(tmpRoot)).toEqual([]);
 	});
 });

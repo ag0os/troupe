@@ -16,6 +16,7 @@ import type {
 } from "./adapters/types";
 import type { CliIo, ParsedInvocation } from "./cli";
 import { interpolateMcp } from "./interpolate";
+import { isWithin } from "./path-within";
 import { formatPreview, previewMcp, previewResourcePaths } from "./preview";
 import { PROMPT_SEPARATOR } from "./schema";
 import { renderTemplate } from "./template";
@@ -817,8 +818,9 @@ export async function createResources(
 	tmpRoot: string,
 ): Promise<ResourcePaths> {
 	const paths: ResourcePaths = {};
+	const resolvedTmpRoot = resolve(tmpRoot);
 	const makeDir = async (prefix: string) => {
-		const dir = await mkdtemp(join(tmpRoot, prefix));
+		const dir = await mkdtemp(join(resolvedTmpRoot, prefix));
 		scope.onCleanup(() => rm(dir, { recursive: true, force: true }));
 		return dir;
 	};
@@ -830,13 +832,13 @@ export async function createResources(
 	}
 	if (needs.tmpDir) paths.tmpDir = await makeDir("troupe-tmp-");
 	if (needs.overlayFiles && Object.keys(needs.overlayFiles).length > 0) {
-		const dir = await makeDir("troupe-overlay-");
+		const dir = resolve(await makeDir("troupe-overlay-"));
 		for (const [relativePath, content] of Object.entries(needs.overlayFiles)) {
 			if (!relativePath || isAbsolute(relativePath)) {
 				throw new Error(`overlay file path must be relative: ${relativePath}`);
 			}
 			const target = resolve(dir, relativePath);
-			if (target === dir || !target.startsWith(`${dir}/`)) {
+			if (target === dir || !isWithin(dir, target)) {
 				throw new Error(
 					`overlay file path escapes overlay dir: ${relativePath}`,
 				);
