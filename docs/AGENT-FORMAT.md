@@ -41,7 +41,7 @@ The frontmatter fields are:
 | `includes` | Ordered Markdown files under `agents/` or `system-prompts/`. The body comes first, with stable separators between parts. |
 | `flags` | Named boolean, string, or enum flags. Each needs a description and may have a one-letter `short`. Boolean flags always default to `false`; `default: true` is rejected because there is no negated form. String flags may have a string default. Enum flags need a nonempty `values` list and may have a default from that list. |
 | `model` | Optional model id for each declared backend. |
-| `effort` | Claude: `low`, `medium`, `high`, or `max`. Codex: `minimal`, `low`, `medium`, or `high`. Antigravity: `none`, `low`, `medium`, `high`, `xhigh`, or `max`. |
+| `effort` | Claude: `low`, `medium`, `high`, or `max`. Codex: `minimal`, `low`, `medium`, or `high`. Antigravity: `none`, `low`, `medium`, `high`, `xhigh`, or `max`. Real `agy` rejects a model id with an effort suffix combined with a different `--effort`; pair `effort.antigravity` with a family model id such as `gemini-4-neon`, or omit `effort` when naming a suffixed variant. |
 | `access` | `read-only`, `workspace-write`, or `full`. |
 | `mcp` | Named stdio or HTTP MCP server declarations. |
 | `native` | Backend-specific `args` and configuration. This is the escape hatch for behavior that the portable fields cannot express. |

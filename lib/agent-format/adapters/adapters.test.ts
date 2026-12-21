@@ -1157,7 +1157,7 @@ describe("antigravity adapter", () => {
 	test("model, effort, access, native settings/args, passthrough and modes map cleanly", () => {
 		const declared = agySpec({
 			systemPrompt: "",
-			model: { antigravity: "gemini-4-neon-high" },
+			model: { antigravity: "gemini-4-neon" },
 			effort: { antigravity: "xhigh" },
 			access: "workspace-write",
 			native: {
@@ -1179,7 +1179,7 @@ describe("antigravity adapter", () => {
 		);
 		expect(plan.argv).toEqual([
 			"--model",
-			"gemini-4-neon-high",
+			"gemini-4-neon",
 			"--effort",
 			"xhigh",
 			"--mode",

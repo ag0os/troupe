@@ -817,7 +817,7 @@ describe("antigravity schema validation", () => {
 			FILE,
 			md(`${agy}
 model:
-  antigravity: gemini-4-neon-high
+  antigravity: gemini-4-neon
 effort:
   antigravity: xhigh
 mcp:
