@@ -1743,9 +1743,23 @@ test("the fake agy gives an agent without tools no shell or edits, and rejects u
 	expect(named.result.exitCode).toBe(0);
 	expect(named.tools).toEqual(["read_file", "run_command"]);
 
-	const unknown = runAgent('tools: ["*"]\n');
+	const quoted = runAgent("tools: [\"read_file\", 'run_command']\n");
+	expect(quoted.result.exitCode).toBe(0);
+	expect(quoted.tools).toEqual(["read_file", "run_command"]);
+
+	const empty = runAgent("tools: []\n");
+	expect(empty.result.exitCode).toBe(0);
+	expect(empty.tools).toEqual([]);
+
+	const block = runAgent("tools:\n  - run_command\n");
+	expect(block.result.exitCode).toBe(1);
+	expect(String(block.result.stderr)).toContain("one-line tools: [a, b]");
+
+	const unknown = runAgent("tools: [read_file, no_such_tool]\n");
 	expect(unknown.result.exitCode).toBe(3);
-	expect(String(unknown.result.stderr)).toContain("not found in registry");
+	expect(String(unknown.result.stderr)).toContain(
+		'tool "no_such_tool" not found in registry',
+	);
 });
 
 describe("antigravity end-to-end execution and overlay cleanup", () => {
@@ -1820,6 +1834,9 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		expect(streamResult.stderr).toContain('"event":"init"');
 		expect(streamResult.stderr).toContain('"event":"result"');
 		expect(streamResult.leftovers).toEqual([]);
+		expect(readRecords(recordFile).at(-1)?.agentTools).toEqual(
+			expect.arrayContaining(["run_command", "write_file", "edit_file"]),
+		);
 	});
 
 	test("interpolated HTTP MCP secrets stay off argv without adding generated TROUPE_MCP_* env vars, live in 0600 mcp_config.json, and are removed on exit", async () => {

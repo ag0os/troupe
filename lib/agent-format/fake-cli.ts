@@ -57,7 +57,10 @@ export interface FakeRecord {
 	>;
 	/** Antigravity `--add-dir` `.agents/` overlay subdirectories as found at launch. */
 	overlayDirs?: Record<string, { path: string; mode: number }>;
-	/** Tools the Antigravity `--agent` file yields, as real `agy` 1.6.1 resolves them. */
+	/**
+	 * Tools the Antigravity `--agent` file yields. Resolves only the format Troupe
+	 * emits, a one-line `tools: [a, b]`; the fake refuses any other `tools:` form.
+	 */
 	agentTools?: string[];
 	/** `TROUPE_*` variables in the child's environment. */
 	troupeEnv: Record<string, string>;
@@ -244,9 +247,16 @@ if (name === "agy") {
 	if (agentFile) {
 		const frontmatter = agentFile.content.split("\\n---\\n")[0];
 		const tools = /^tools: \\[(.*)\\]$/m.exec(frontmatter);
-		record.agentTools = tools
-			? tools[1].split(",").map((tool) => tool.trim())
-			: AGY_TOOLS_WHEN_OMITTED;
+		if (tools) {
+			record.agentTools = tools[1]
+				.split(",")
+				.map((tool) => tool.trim().replace(/^(["'])(.*)\\1$/, "$2"))
+				.filter((tool) => tool.length > 0);
+		} else if (/^tools\\s*:/m.test(frontmatter)) {
+			agyState.error ??= "fake agy reads only a one-line tools: [a, b] list";
+		} else {
+			record.agentTools = AGY_TOOLS_WHEN_OMITTED;
+		}
 	}
 }
 if (env.FAKE_RECORD) appendFileSync(env.FAKE_RECORD, JSON.stringify(record) + "\\n");
