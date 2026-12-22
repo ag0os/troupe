@@ -27,6 +27,31 @@ const ACCESS_FLAGS: Record<Access, string[]> = {
 	full: ["--dangerously-skip-permissions"],
 };
 
+/**
+ * The tools of a plain `agy` 1.6.1 session that an agent file can name, plus
+ * `generate_image`. An agent file without `tools:` gets a small set with no
+ * shell, write, or edit tool, and `agy` has no wildcard. It refuses to start on
+ * a name it does not know, so recheck this list against each `agy` release
+ * (docs/spikes/antigravity-backend.md).
+ */
+const DEFAULT_TOOLS = [
+	"ask_question",
+	"define_subagent",
+	"edit_file",
+	"generate_image",
+	"invoke_subagent",
+	"manage_subagents",
+	"manage_task",
+	"read_file",
+	"run_command",
+	"run_workflow",
+	"schedule",
+	"search_web",
+	"send_message",
+	"update_steps",
+	"write_file",
+];
+
 const REPLACE_UNSUPPORTED =
 	'promptMode "replace" is not supported on antigravity (agy has no prompt-only replace flag and excludeDefaultComponents strips default tools); use promptMode: { antigravity: append }';
 
@@ -162,6 +187,7 @@ function agentMarkdown(
 		`description: ${JSON.stringify(spec.description)}`,
 		"mainAgent: true",
 		"subagent: false",
+		`tools: [${DEFAULT_TOOLS.join(", ")}]`,
 		"---",
 		systemPrompt,
 		"",

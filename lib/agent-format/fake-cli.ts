@@ -8,8 +8,10 @@
  * `--verbose`, the fake Codex rejects `exec` outside a Git worktree
  * without `--skip-git-repo-check`, and the fake Antigravity (`agy`) rejects
  * unknown flags, positional arguments, empty print prompts, conflicting
- * suffixed `--model`/`--effort` pairs, and `--agent <name>` when no
- * `--add-dir` carries `.agents/agents/<name>.md`.
+ * suffixed `--model`/`--effort` pairs, `--agent <name>` when no
+ * `--add-dir` carries `.agents/agents/<name>.md`, and an agent file naming a
+ * tool outside its registry. It records the tools that agent would get: without
+ * `tools:` in the frontmatter, only the small default set with no shell or edits.
  *
  * The fake Codex also answers `debug prompt-input`, so the canary harness
  * can be shown to fail when delivery is wrong (B-010).
@@ -55,6 +57,8 @@ export interface FakeRecord {
 	>;
 	/** Antigravity `--add-dir` `.agents/` overlay subdirectories as found at launch. */
 	overlayDirs?: Record<string, { path: string; mode: number }>;
+	/** Tools the Antigravity `--agent` file yields, as real `agy` 1.6.1 resolves them. */
+	agentTools?: string[];
 	/** `TROUPE_*` variables in the child's environment. */
 	troupeEnv: Record<string, string>;
 	/** `CLAUDE_PROJECT_DIR` in the child's environment; absent when unset. */
@@ -125,6 +129,28 @@ const AGY_BOOL_FLAGS = new Set([
 	"--remote-control",
 	"--sandbox",
 	"--server",
+]);
+// What agy 1.6.1 gives an agent file that has no \`tools:\` line.
+const AGY_TOOLS_WHEN_OMITTED = [
+	"generate_image",
+	"manage_task",
+	"read_file",
+	"schedule",
+	"search_web",
+	"send_message",
+];
+// Names seen accepted in \`tools:\` by agy 1.6.1; it exits 3 on an unknown one.
+const AGY_TOOL_REGISTRY = new Set([
+	...AGY_TOOLS_WHEN_OMITTED,
+	"ask_question",
+	"define_subagent",
+	"edit_file",
+	"invoke_subagent",
+	"manage_subagents",
+	"run_command",
+	"run_workflow",
+	"update_steps",
+	"write_file",
 ]);
 const agyState = {
 	addDirs: [],
@@ -214,6 +240,14 @@ if (name === "agy") {
 	}
 	if (Object.keys(overlayFiles).length > 0) record.overlayFiles = overlayFiles;
 	if (Object.keys(overlayDirs).length > 0) record.overlayDirs = overlayDirs;
+	const agentFile = overlayFiles[".agents/agents/" + agyState.agent + ".md"];
+	if (agentFile) {
+		const frontmatter = agentFile.content.split("\\n---\\n")[0];
+		const tools = /^tools: \\[(.*)\\]$/m.exec(frontmatter);
+		record.agentTools = tools
+			? tools[1].split(",").map((tool) => tool.trim())
+			: AGY_TOOLS_WHEN_OMITTED;
+	}
 }
 if (env.FAKE_RECORD) appendFileSync(env.FAKE_RECORD, JSON.stringify(record) + "\\n");
 
@@ -297,6 +331,10 @@ if (name === "agy") {
 		const key = ".agents/agents/" + agyState.agent + ".md";
 		if (!record.overlayFiles || !(key in record.overlayFiles)) {
 			await fail('error: unknown agent "' + agyState.agent + '"');
+		}
+		const unknown = record.agentTools.find((tool) => !AGY_TOOL_REGISTRY.has(tool));
+		if (unknown !== undefined) {
+			await fail('error: unknown component: tool "' + unknown + '" not found in registry', 3);
 		}
 	}
 }

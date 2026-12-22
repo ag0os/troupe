@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mcpSecretEnvName } from "../command-text";
 import { parseAgentMarkdown } from "../schema";
+import { ACCESS_LEVELS, type Access } from "../types";
 import {
 	ADAPTERS,
 	adapterFor,
@@ -1107,6 +1108,7 @@ describe("antigravity adapter", () => {
 				'description: "Audit: \\"strict\\"\\nreview"',
 				"mainAgent: true",
 				"subagent: false",
+				"tools: [ask_question, define_subagent, edit_file, generate_image, invoke_subagent, manage_subagents, manage_task, read_file, run_command, run_workflow, schedule, search_web, send_message, update_steps, write_file]",
 				"---",
 				"Review carefully.",
 				"",
@@ -1118,6 +1120,24 @@ describe("antigravity adapter", () => {
 			"--agent",
 			"troupe-design-audit",
 		]);
+	});
+
+	test("the agent file names the same tools at every access level", () => {
+		const toolsLine = (access?: Access) => {
+			const inv = invocation("antigravity", {
+				spec: agySpec(access === undefined ? {} : { access }),
+			});
+			const file =
+				antigravityAdapter.resources(inv).overlayFiles?.[
+					".agents/agents/troupe-test-agent.md"
+				];
+			return file?.split("\n").find((line) => line.startsWith("tools: "));
+		};
+		const undeclared = toolsLine();
+		expect(undeclared).toContain("run_command");
+		for (const access of ACCESS_LEVELS) {
+			expect(toolsLine(access)).toBe(undeclared as string);
+		}
 	});
 
 	test("missing overlayDir fails closed when overlay resources are required", () => {

@@ -1718,6 +1718,36 @@ describe("fake CLIs (AC #10; Design §9)", () => {
 	});
 });
 
+test("the fake agy gives an agent without tools no shell or edits, and rejects unknown tool names", () => {
+	const runAgent = (toolsLine: string) => {
+		const overlay = join(tmpRoot, "overlay");
+		mkdirSync(join(overlay, ".agents/agents"), { recursive: true });
+		writeFileSync(
+			join(overlay, ".agents/agents/a.md"),
+			`---\nname: a\n${toolsLine}---\ntools: [run_command]\n`,
+		);
+		const result = Bun.spawnSync(
+			[join(bin, "agy"), "--add-dir", overlay, "--agent", "a", "--print=hi"],
+			{ env: { ...process.env, FAKE_RECORD: recordFile } },
+		);
+		return { result, tools: readRecords(recordFile).at(-1)?.agentTools };
+	};
+
+	const omitted = runAgent("");
+	expect(omitted.result.exitCode).toBe(0);
+	expect(omitted.tools).toContain("read_file");
+	expect(omitted.tools).not.toContain("run_command");
+	expect(omitted.tools).not.toContain("write_file");
+
+	const named = runAgent("tools: [read_file, run_command]\n");
+	expect(named.result.exitCode).toBe(0);
+	expect(named.tools).toEqual(["read_file", "run_command"]);
+
+	const unknown = runAgent('tools: ["*"]\n');
+	expect(unknown.result.exitCode).toBe(3);
+	expect(String(unknown.result.stderr)).toContain("not found in registry");
+});
+
 describe("antigravity end-to-end execution and overlay cleanup", () => {
 	const agySpec = (overrides: Partial<AgentSpec> = {}) =>
 		fixtureSpec({
@@ -1775,6 +1805,9 @@ describe("antigravity end-to-end execution and overlay cleanup", () => {
 		expect(agentFile?.mode).toBe(0o600);
 		expect(agentFile?.path).toStartWith(tmpRoot);
 		expect(agentFile?.content).toContain(`SYSTEM${PROMPT_SEPARATOR}EXTRA`);
+		expect(record?.agentTools).toEqual(
+			expect.arrayContaining(["run_command", "write_file", "edit_file"]),
+		);
 		expect(existsSync(agentFile?.path ?? "")).toBe(false);
 
 		const streamResult = await run(agySpec({ mode: "stream" }), [
