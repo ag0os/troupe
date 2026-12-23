@@ -834,8 +834,8 @@ describe("verification (7.4)", () => {
 			const build = value.evaluation.invocations[0]?.build;
 			if (build)
 				build.version = build.version.replace(
-					/source=sha256:./,
-					"source=sha256:0",
+					/source=sha256:(.)/,
+					(_, digit) => `source=sha256:${digit === "0" ? "1" : "0"}`,
 				);
 		});
 		expect(text(verify().problems)).toMatch(/version/);

@@ -27,6 +27,7 @@ import {
 
 /** The staged inventory, pinned: any change to it is a reviewed change. */
 const STAGED_MEMBERS = [
+	"lib/agent-format/adapters/antigravity.ts",
 	"lib/agent-format/adapters/claude.ts",
 	"lib/agent-format/adapters/codex.ts",
 	"lib/agent-format/adapters/index.ts",
@@ -570,7 +571,7 @@ describe("staged distribution", () => {
 		const closure = relativeClosure(repo, entries).files;
 		expect(staged.members.map((member) => member.path)).toEqual(closure);
 		expect(closure).toEqual(STAGED_MEMBERS);
-		expect(STAGED_MEMBERS).toHaveLength(27);
+		expect(STAGED_MEMBERS).toHaveLength(28);
 		expect(closure).toContain("lib/text-imports.d.ts");
 		expect(closure).toContain("lib/agent-format/run.ts");
 		expect(closure.some((path) => path.endsWith(".test.ts"))).toBe(false);
@@ -651,7 +652,7 @@ describe("staged distribution", () => {
 		expect(result.stderr).toBe("");
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual({
-			backends: ["claude", "codex"],
+			backends: ["claude", "codex", "antigravity"],
 			id: "hello",
 			separator: "\n\n---\n\n",
 			promptHasGuide: true,

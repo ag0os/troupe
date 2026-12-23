@@ -6,6 +6,7 @@ import {
 	isStdio,
 	nativeArgv,
 	parseJsonLine,
+	promptModeFor,
 	type Rendered,
 	render,
 } from "./shared";
@@ -51,7 +52,7 @@ export const claudeAdapter: BackendAdapter = {
 
 		if (inv.systemPrompt.length > 0) {
 			const flag =
-				spec.promptMode === "replace"
+				promptModeFor(spec, "claude") === "replace"
 					? "--system-prompt"
 					: "--append-system-prompt";
 			out.push(flag, inv.systemPrompt);

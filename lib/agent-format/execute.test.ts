@@ -4,13 +4,16 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { errorLineFinish } from "./__fixtures__/error-finish";
+import { antigravityAdapter } from "./adapters/antigravity";
 import { claudeAdapter } from "./adapters/claude";
 import { spec as fixtureSpec } from "./adapters/test-fixtures";
 import type { BackendAdapter, StreamDecoder } from "./adapters/types";
@@ -1052,6 +1055,24 @@ describe("signals in the hard windows (AC #4, #8; D-018)", () => {
 		expect(signals.state.subscribed).toBe(0);
 	});
 
+	test("SIGQUIT during the backend exits 131 after cleanup", async () => {
+		const signals = fakeSignals();
+		const { pending, diagnose } = startRun(
+			fixtureSpec({ mode: "stream" }),
+			[],
+			{},
+			{ scenario: "hang", signals: signals.source },
+		);
+		const pid = await waitForFile(pidFile, { diagnose });
+		expect(readdirSync(tmpRoot)).toHaveLength(1);
+		signals.send("SIGQUIT");
+		const result = await pending;
+		expect(result.code).toBe(131);
+		expect(isAlive(pid)).toBe(false);
+		expect(result.leftovers).toEqual([]);
+		expect(signals.state.subscribed).toBe(0);
+	});
+
 	test("a child that ignores SIGTERM is killed after the grace period", async () => {
 		const signals = fakeSignals();
 		const { pending, diagnose } = startRun(
@@ -1631,5 +1652,371 @@ describe("fake CLIs (AC #10; Design §9)", () => {
 		const real = await run(fixtureSpec({ mode: "stream" }), []);
 		expect(real.code).toBe(0);
 		expect(real.stdout).toBe("hello from claude\n");
+	});
+
+	test("the fake agy rejects unknown flags, positional arguments, empty print prompts, and conflicting suffixed model/effort pairs", () => {
+		const env = { ...process.env, FAKE_RECORD: recordFile };
+		const runAgy = (argv: string[]) =>
+			Bun.spawnSync([join(bin, "agy"), ...argv], { env });
+
+		for (const args of [
+			["--bogus-flag", "--print=hi"],
+			["--bogus=1", "--print=hi"],
+			["-z", "--print=hi"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("not defined");
+		}
+
+		for (const args of [
+			["--print=hi", "stray-positional"],
+			["--", "after-dash"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("unexpected argument");
+		}
+
+		for (const args of [
+			["--print="],
+			["--print", ""],
+			["-p", ""],
+			["--prompt="],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("empty prompt");
+		}
+
+		for (const args of [
+			["--model", "gemini-4-hydrogen-low", "--effort", "high", "--print=hi"],
+			["--model=gemini-4-neon-xhigh", "--effort=none", "--print=hi"],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(1);
+			expect(String(result.stderr)).toContain("conflicts with --effort=");
+		}
+
+		for (const args of [
+			["--model", "gemini-4-hydrogen", "--effort", "low", "--print=hi"],
+			["--model", "gemini-4-hydrogen-low", "--effort", "low", "--print=hi"],
+			[
+				"--no-server",
+				"--sandbox",
+				"--mode",
+				"plan",
+				"--model=gemini-4-neon",
+				"--effort=xhigh",
+				"--print=hi",
+			],
+		]) {
+			const result = runAgy(args);
+			expect(result.exitCode).toBe(0);
+			expect(String(result.stdout)).toBe("agy result\n");
+		}
+	});
+});
+
+test("the fake agy gives an agent without tools no shell or edits, and rejects unknown tool names", () => {
+	const runAgent = (toolsLine: string) => {
+		const overlay = join(tmpRoot, "overlay");
+		mkdirSync(join(overlay, ".agents/agents"), { recursive: true });
+		writeFileSync(
+			join(overlay, ".agents/agents/a.md"),
+			`---\nname: a\n${toolsLine}---\ntools: [run_command]\n`,
+		);
+		const result = Bun.spawnSync(
+			[join(bin, "agy"), "--add-dir", overlay, "--agent", "a", "--print=hi"],
+			{ env: { ...process.env, FAKE_RECORD: recordFile } },
+		);
+		return { result, tools: readRecords(recordFile).at(-1)?.agentTools };
+	};
+
+	const omitted = runAgent("");
+	expect(omitted.result.exitCode).toBe(0);
+	expect(omitted.tools).toContain("read_file");
+	expect(omitted.tools).not.toContain("run_command");
+	expect(omitted.tools).not.toContain("write_file");
+
+	const named = runAgent("tools: [read_file, run_command]\n");
+	expect(named.result.exitCode).toBe(0);
+	expect(named.tools).toEqual(["read_file", "run_command"]);
+
+	const quoted = runAgent("tools: [\"read_file\", 'run_command']\n");
+	expect(quoted.result.exitCode).toBe(0);
+	expect(quoted.tools).toEqual(["read_file", "run_command"]);
+
+	const empty = runAgent("tools: []\n");
+	expect(empty.result.exitCode).toBe(0);
+	expect(empty.tools).toEqual([]);
+
+	const block = runAgent("tools:\n  - run_command\n");
+	expect(block.result.exitCode).toBe(1);
+	expect(String(block.result.stderr)).toContain("one-line tools: [a, b]");
+
+	const unknown = runAgent("tools: [read_file, no_such_tool]\n");
+	expect(unknown.result.exitCode).toBe(3);
+	expect(String(unknown.result.stderr)).toContain(
+		'tool "no_such_tool" not found in registry',
+	);
+});
+
+describe("antigravity end-to-end execution and overlay cleanup", () => {
+	const agySpec = (overrides: Partial<AgentSpec> = {}) =>
+		fixtureSpec({
+			backends: ["claude", "codex", "antigravity"],
+			...overrides,
+		});
+
+	test("preview emits <temp:overlay-dir> placeholder and touches no disk", async () => {
+		let stdout = "";
+		let stderr = "";
+		const parsed = parseCli(
+			agySpec({ mode: "print" }),
+			["--show-prompt", "--backend", "antigravity", "hello"],
+			{ cwd: workspace },
+		);
+		if (parsed.kind !== "run") throw new Error("expected run");
+		const code = await previewAgent(
+			agySpec({ mode: "print" }),
+			{},
+			parsed.invocation,
+			{
+				stdout: (text) => {
+					stdout += text;
+				},
+				stderr: (text) => {
+					stderr += text;
+				},
+				isDirectory: () => true,
+			},
+		);
+		expect(code).toBe(0);
+		expect(stderr).toBe("");
+		expect(stdout).toContain("Backend: antigravity\n");
+		expect(stdout).toContain(
+			'["agy","--add-dir","<temp:overlay-dir>","--agent","troupe-test-agent","--print=hello"]',
+		);
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("print and stream runs write 0600 overlay agent files and remove them on exit", async () => {
+		const printResult = await run(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "hi"],
+			{ prepare: () => ({ systemPromptFragments: ["EXTRA"] }) },
+		);
+		expect(printResult.code).toBe(0);
+		expect(printResult.stdout).toBe("agy result\n");
+		expect(printResult.leftovers).toEqual([]);
+		const [record] = readRecords(recordFile);
+		expect(record?.name).toBe("agy");
+		expect(record?.overlayDirs?.[".agents"]?.mode).toBe(0o700);
+		expect(record?.overlayDirs?.[".agents/agents"]?.mode).toBe(0o700);
+		const agentFile =
+			record?.overlayFiles?.[".agents/agents/troupe-test-agent.md"];
+		expect(agentFile?.mode).toBe(0o600);
+		expect(agentFile?.path).toStartWith(tmpRoot);
+		expect(agentFile?.content).toContain(`SYSTEM${PROMPT_SEPARATOR}EXTRA`);
+		expect(record?.agentTools).toEqual(
+			expect.arrayContaining(["run_command", "write_file", "edit_file"]),
+		);
+		expect(existsSync(agentFile?.path ?? "")).toBe(false);
+
+		const streamResult = await run(agySpec({ mode: "stream" }), [
+			"--backend",
+			"antigravity",
+			"hi",
+		]);
+		expect(streamResult.code).toBe(0);
+		expect(streamResult.stdout).toBe("hello from antigravity\n");
+		expect(streamResult.stderr).toContain('"event":"init"');
+		expect(streamResult.stderr).toContain('"event":"result"');
+		expect(streamResult.leftovers).toEqual([]);
+		expect(readRecords(recordFile).at(-1)?.agentTools).toEqual(
+			expect.arrayContaining(["run_command", "write_file", "edit_file"]),
+		);
+	});
+
+	test("interpolated HTTP MCP secrets stay off argv without adding generated TROUPE_MCP_* env vars, live in 0600 mcp_config.json, and are removed on exit", async () => {
+		const SECRET = "AGY_SECRET_TOKEN_XYZ";
+		const specWithMcp = agySpec({
+			mode: "print",
+			mcp: {
+				api: {
+					url: "https://api.example.com/mcp",
+					headers: {
+						Authorization: "Bearer ${env:API_TOKEN}",
+						"X-Mode": "static",
+					},
+				},
+			},
+		});
+		const result = await run(
+			specWithMcp,
+			["--backend", "antigravity", "go"],
+			{},
+			{ env: { API_TOKEN: SECRET } },
+		);
+		expect(result.code).toBe(0);
+		expect(result.leftovers).toEqual([]);
+		const [record] = readRecords(recordFile);
+		expect(record?.argv.join(" ")).not.toContain(SECRET);
+		expect(record?.troupeEnv).toEqual({});
+		const mcpFile = record?.overlayFiles?.[".agents/mcp_config.json"];
+		expect(mcpFile?.mode).toBe(0o600);
+		expect(JSON.parse(mcpFile?.content ?? "")).toEqual({
+			mcpServers: {
+				api: {
+					url: "https://api.example.com/mcp",
+					headers: {
+						Authorization: `Bearer ${SECRET}`,
+						"X-Mode": "static",
+					},
+				},
+			},
+		});
+		expect(existsSync(mcpFile?.path ?? "")).toBe(false);
+		expect(result.stdout + result.stderr).not.toContain(SECRET);
+	});
+
+	test("createResources rejects overlay paths that escape the overlay directory", async () => {
+		const scope = new RunScope();
+		try {
+			await expect(
+				createResources(
+					{ overlayFiles: { "../escape.txt": "bad" } },
+					scope,
+					tmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { "/abs/file.txt": "bad" } },
+					scope,
+					tmpRoot,
+				),
+			).rejects.toThrow(/must be relative/);
+		} finally {
+			await scope.close();
+		}
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("createResources supports a relative tmpRoot for valid nested overlay files and cleans up on close", async () => {
+		const relativeTmpRoot = relative(process.cwd(), tmpRoot);
+		expect(isAbsolute(relativeTmpRoot)).toBe(false);
+		const scope = new RunScope();
+		let overlayDir = "";
+		let overlayFile = "";
+		try {
+			const paths = await createResources(
+				{ overlayFiles: { ".agents/agents/a.md": "overlay body" } },
+				scope,
+				relativeTmpRoot,
+			);
+			expect(paths.overlayDir).toBeDefined();
+			if (!paths.overlayDir) throw new Error("expected overlayDir");
+			overlayDir = paths.overlayDir;
+			expect(isAbsolute(overlayDir)).toBe(true);
+			expect(statSync(join(overlayDir, ".agents")).mode & 0o777).toBe(0o700);
+			expect(statSync(join(overlayDir, ".agents/agents")).mode & 0o777).toBe(
+				0o700,
+			);
+			overlayFile = join(overlayDir, ".agents/agents/a.md");
+			expect(statSync(overlayFile).mode & 0o777).toBe(0o600);
+			expect(readFileSync(overlayFile, "utf8")).toBe("overlay body");
+		} finally {
+			await scope.close();
+		}
+		expect(existsSync(overlayFile)).toBe(false);
+		expect(existsSync(overlayDir)).toBe(false);
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("createResources rejects escaping overlay paths under a relative tmpRoot with no leftovers", async () => {
+		const relativeTmpRoot = relative(process.cwd(), tmpRoot);
+		expect(isAbsolute(relativeTmpRoot)).toBe(false);
+		const scope = new RunScope();
+		try {
+			await expect(
+				createResources(
+					{ overlayFiles: { "../escape.txt": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { ".": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/escapes overlay dir/);
+			await expect(
+				createResources(
+					{ overlayFiles: { "/abs/file.txt": "bad" } },
+					scope,
+					relativeTmpRoot,
+				),
+			).rejects.toThrow(/must be relative/);
+		} finally {
+			await scope.close();
+		}
+		expect(existsSync(join(tmpRoot, "escape.txt"))).toBe(false);
+		expect(readdirSync(tmpRoot)).toEqual([]);
+	});
+
+	test("SIGQUIT during an antigravity run terminates the backend, removes the overlay directory, and exits 131", async () => {
+		const signals = fakeSignals();
+		const { pending, diagnose } = startRun(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "go"],
+			{},
+			{ scenario: "hang", signals: signals.source },
+		);
+		const pid = await waitForFile(pidFile, { diagnose });
+		const entries = readdirSync(tmpRoot);
+		expect(entries).toHaveLength(1);
+		const overlayDir = join(tmpRoot, entries[0] ?? "");
+		expect(entries[0]).toStartWith("troupe-overlay-");
+		expect(
+			existsSync(join(overlayDir, ".agents/agents/troupe-test-agent.md")),
+		).toBe(true);
+		signals.send("SIGQUIT");
+		const result = await pending;
+		expect(result.code).toBe(131);
+		expect(isAlive(pid)).toBe(false);
+		expect(existsSync(overlayDir)).toBe(false);
+		expect(result.leftovers).toEqual([]);
+		expect(signals.state.subscribed).toBe(0);
+	});
+
+	test("a mismatched --agent name and overlay filename fails with unknown-agent diagnostic and cleans up", async () => {
+		const mismatched: BackendAdapter = {
+			...antigravityAdapter,
+			build(inv, paths) {
+				const plan = antigravityAdapter.build(inv, paths);
+				const rename = (argv: string[]) =>
+					argv.map((token, i) =>
+						argv[i - 1] === "--agent" ? "troupe-wrong-agent" : token,
+					);
+				return {
+					...plan,
+					argv: rename(plan.argv),
+					displayArgv: rename(plan.displayArgv),
+				};
+			},
+		};
+		const result = await run(
+			agySpec({ mode: "print" }),
+			["--backend", "antigravity", "hi"],
+			{},
+			{ adapterFor: () => mismatched },
+		);
+		expect(result.code).not.toBe(0);
+		expect(result.stderr).toContain('unknown agent "troupe-wrong-agent"');
+		expect(result.leftovers).toEqual([]);
 	});
 });

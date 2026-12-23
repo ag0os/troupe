@@ -16,6 +16,7 @@ import type { Backend, McpServer } from "./types";
 export const PREVIEW_PLACEHOLDERS = {
 	promptFile: "<temp:prompt-file>",
 	tmpDir: "<temp:dir>",
+	overlayDir: "<temp:overlay-dir>",
 	env: (name: string) => `<redacted:env:${name}>`,
 	cmd: "<redacted:cmd>",
 } as const;
@@ -27,6 +28,9 @@ export function previewResourcePaths(needs: ResourceNeeds): ResourcePaths {
 		paths.promptFile = PREVIEW_PLACEHOLDERS.promptFile;
 	}
 	if (needs.tmpDir) paths.tmpDir = PREVIEW_PLACEHOLDERS.tmpDir;
+	if (needs.overlayFiles && Object.keys(needs.overlayFiles).length > 0) {
+		paths.overlayDir = PREVIEW_PLACEHOLDERS.overlayDir;
+	}
 	return paths;
 }
 
@@ -34,7 +38,10 @@ export function previewResourcePaths(needs: ResourceNeeds): ResourcePaths {
  * Declared MCP servers as adapter input without resolving anything: every
  * `${env:...}`/`${cmd:...}` reference becomes a redacted placeholder in both
  * `actual` and `display`, and an interpolated header value carries its
- * D-029 variable name so adapters emit a reference, never the value.
+ * D-029 variable name so Claude and Codex emit environment references while
+ * Antigravity puts redacted placeholders into preview resources without
+ * writing to disk (at launch, Antigravity writes resolved values into the
+ * `0600` temporary overlay `.agents/mcp_config.json` per the amended D-029).
  */
 export function previewMcp(
 	servers: Readonly<Record<string, McpServer>> | undefined,

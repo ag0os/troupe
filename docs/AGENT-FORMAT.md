@@ -34,14 +34,14 @@ The frontmatter fields are:
 | Field | Type and meaning |
 | --- | --- |
 | `description` | Required nonempty string used by generated help. |
-| `backends` | Required nonempty ordered list containing `claude`, `codex`, or both. The first is the default. |
-| `promptMode` | `append` or `replace`. Default: `append`. |
+| `backends` | Required nonempty ordered list containing `claude`, `codex`, `antigravity`, or any combination. The first is the default. |
+| `promptMode` | `append` or `replace` for every backend, or a map such as `{ claude: replace, codex: append, antigravity: append }`; a backend the map leaves out appends. Each key must be a declared backend. Antigravity supports `append` only (`replace` is rejected). Default: `append`. |
 | `mode` | `interactive`, `print`, or `stream`. Default: `interactive`. |
 | `initialPrompt` | Prompt template. Default: `{{args}}`. |
 | `includes` | Ordered Markdown files under `agents/` or `system-prompts/`. The body comes first, with stable separators between parts. |
 | `flags` | Named boolean, string, or enum flags. Each needs a description and may have a one-letter `short`. Boolean flags always default to `false`; `default: true` is rejected because there is no negated form. String flags may have a string default. Enum flags need a nonempty `values` list and may have a default from that list. |
 | `model` | Optional model id for each declared backend. |
-| `effort` | Claude: `low`, `medium`, `high`, or `max`. Codex: `minimal`, `low`, `medium`, or `high`. |
+| `effort` | Claude: `low`, `medium`, `high`, or `max`. Codex: `minimal`, `low`, `medium`, or `high`. Antigravity: `none`, `low`, `medium`, `high`, `xhigh`, or `max`. Real `agy` rejects a model id with an effort suffix combined with a different `--effort`; pair `effort.antigravity` with a family model id such as `gemini-4-neon`, or omit `effort` when naming a suffixed variant. |
 | `access` | `read-only`, `workspace-write`, or `full`. |
 | `mcp` | Named stdio or HTTP MCP server declarations. |
 | `native` | Backend-specific `args` and configuration. This is the escape hatch for behavior that the portable fields cannot express. |
@@ -49,7 +49,7 @@ The frontmatter fields are:
 
 Unknown keys fail validation, including unknown nested keys outside the intentionally opaque native configuration objects. Flag names use kebab case. A declaration cannot reuse framework flags or short names, repeat backends, mix stdio and HTTP fields in one MCP server, or provide settings for an undeclared backend.
 
-Use `native.claude.args` and `native.claude.settings`, or `native.codex.args` and `native.codex.config`, only for backend-specific behavior. Native argument strings express valued flags, either as `--flag=value` or a `--flag`, `value` pair. An object such as `{ flag: "--verbose" }` inserts that valueless native CLI flag token. Its value must be a valid `--long` or `-s` flag. It does not refer to a declared agent flag. Native declarations cannot take over prompt transport or lifecycle fields owned by the runner.
+Use `native.claude.args` and `native.claude.settings`, `native.codex.args` and `native.codex.config`, or `native.antigravity.args` and `native.antigravity.settings`, only for backend-specific behavior. Native argument strings express valued flags, either as `--flag=value` or a `--flag`, `value` pair. An object such as `{ flag: "--verbose" }` inserts that valueless native CLI flag token. Its value must be a valid `--long` or `-s` flag. It does not refer to a declared agent flag. Native declarations cannot take over prompt transport or lifecycle fields owned by the runner.
 
 ## Prompts and templates
 
@@ -66,7 +66,9 @@ A condition is `args`, `flag.<boolean>`, or `flag.<enum> == "value"`. The `args`
 
 Nested conditionals, expressions, commands, IO, and unknown or impossible references fail compilation.
 
-`promptMode: append` adds the system prompt to the backend's instructions. `promptMode: replace` replaces them. On Codex, append mode sets `developer_instructions`; this replaces a user's own `developer_instructions` value, although Codex's built-in developer items remain. Replace mode uses an owner-only temporary model-instructions file.
+`promptMode: append` adds the system prompt to the backend's instructions. `promptMode: replace` replaces them. On Codex, append mode sets `developer_instructions`; this replaces a user's own `developer_instructions` value, although Codex's built-in developer items remain. Replace mode uses an owner-only temporary model-instructions file. On Antigravity (`agy`), append mode writes an owner-only temporary `.agents/agents/troupe-<id>.md` custom agent inside an ephemeral `--add-dir` overlay and selects it with `--agent`; that file names Troupe's fixed tool list for this backend, because an agent file without `tools:` gets no shell, write, or edit tool (the list is not exactly a plain session's: that also has `swarm`, which an agent file cannot name); replace mode is rejected because `agy` 1.6.1 has no prompt-only replace flag and `excludeDefaultComponents: true` strips default tools (see `docs/spikes/antigravity-backend.md`).
+
+What replace removes differs by backend. On Claude Code, `--system-prompt` swaps only the core system block; the environment section, tool list, MCP instructions and CLAUDE.md still arrive as separate messages, and tool schemas travel in the API tools field. On Codex, `model_instructions_file` swaps only the base instructions message; the permissions and sandbox item, skills, collaboration mode, AGENTS.md and the environment context remain, and tool descriptions carry the `exec_command` escalation fields and `apply_patch` grammar. A replace prompt therefore has to restate the conduct the default prompt carried (shell conventions, how to report permission rejections), not the tools. This behavior was observed against Claude Code 2.1.332 and Codex CLI 0.172.0.
 
 ## Command line
 
@@ -95,7 +97,7 @@ With `passthrough: false`, nothing is forwarded. Tokens after `--` are appended 
 `-h` and `--help` print generated help without running preparation or a backend. `--show-prompt` also launches no backend. It runs preview-safe preparation and prints one selected backend in this envelope:
 
 ```text
-Backend: <claude|codex>
+Backend: <claude|codex|antigravity>
 --- System prompt ---
 <text>
 --- Initial prompt ---
@@ -106,7 +108,7 @@ Backend: <claude|codex>
 
 Secrets are redacted in previews. Print mode captures and buffers backend output, then writes it when the backend exits. Stream mode decodes backend JSON lines as they arrive. Interactive mode inherits terminal IO.
 
-On a normal exit (help, version, parse errors, preview, a run and a dispatch `exit`) the binary waits, without a time limit, until the writes it made through the runner to stdout and stderr have completed, whatever their size, for a destination that is open and accepts output. That is not a promise that a downstream reader has consumed them or that a terminal has shown them, and output an extension writes directly is outside it. A terminating signal (SIGHUP, SIGINT, SIGTERM) ends the wait, abandons what is still pending and exits with 128 plus the signal number; so does the wait before the backend spawns.
+On a normal exit (help, version, parse errors, preview, a run and a dispatch `exit`) the binary waits, without a time limit, until the writes it made through the runner to stdout and stderr have completed, whatever their size, for a destination that is open and accepts output. That is not a promise that a downstream reader has consumed them or that a terminal has shown them, and output an extension writes directly is outside it. A terminating signal (SIGHUP, SIGINT, SIGQUIT, SIGTERM) ends the wait, abandons what is still pending and exits with 128 plus the signal number; so does the wait before the backend spawns.
 
 For Claude children, the runner removes an inherited `CLAUDE_PROJECT_DIR`. It does not set `CLAUDE_FORGE_DIR`.
 
@@ -124,7 +126,7 @@ A declaration may have a same-stem `.ts` file that exports `prepare`, `finish`, 
 - messages for before or after execution;
 - an early exit with an exact message, stream, and code.
 
-`dispatch(argv, ctx)` sees the raw argv before the CLI parser, with the caller's `cwd` and `env`, so a routed program receives flags the framework would reject or answer itself. It returns `undefined` to leave the argv to the parser, or data: `{ exec: { file, args, cwd, env } }`, an absolute file run with no shell, its arguments unchanged, an absolute working directory and variables added to the caller's environment; or `{ exit: { message, code, stream } }`. The runner validates the result, spawns `exec` with inherited stdio, forwards SIGHUP, SIGINT and SIGTERM, and exits with the program's code, or 128 plus the signal that ended it. The extension never spawns. Shepherd uses it for `shepherd tool <package> <tool>`.
+`dispatch(argv, ctx)` sees the raw argv before the CLI parser, with the caller's `cwd` and `env`, so a routed program receives flags the framework would reject or answer itself. It returns `undefined` to leave the argv to the parser, or data: `{ exec: { file, args, cwd, env } }`, an absolute file run with no shell, its arguments unchanged, an absolute working directory and variables added to the caller's environment; or `{ exit: { message, code, stream } }`. The runner validates the result, spawns `exec` with inherited stdio, forwards SIGHUP, SIGINT, SIGQUIT and SIGTERM, and exits with the program's code, or 128 plus the signal that ended it. The extension never spawns. Shepherd uses it for `shepherd tool <package> <tool>`.
 
 `finish(result, ctx)` runs only in print mode. `result` contains captured stdout, stderr, exit status, and any operational failure. The hook returns the final streams and exit code. Preparation commands and backend children are tracked by the runner so cancellation, waiting, listener removal, and temporary-resource cleanup have one owner.
 
@@ -136,24 +138,30 @@ Extensions return runner data, not raw backend commands. Use `runCommand` for gi
 
 ## Backend mapping
 
-| Portable concern | Claude | Codex |
-| --- | --- | --- |
-| Append prompt | `--append-system-prompt` | `-c developer_instructions=...` |
-| Replace prompt | `--system-prompt` | `-c model_instructions_file=...` with an owner-only temporary file |
-| Interactive mode | `claude [flags] -- prompt` with inherited IO | `codex [flags] -- prompt` with inherited IO |
-| Print mode | `--print` | `codex exec`; stdin is ignored |
-| Stream mode | `--print --output-format stream-json --verbose` | `codex exec --json`; stdin is ignored |
-| Model | `--model` | `-m` |
-| Effort | `--effort` | `-c model_reasoning_effort=...` |
-| `read-only` access | `--permission-mode plan` | `-s read-only` |
-| `workspace-write` access | `--permission-mode acceptEdits` | `-s workspace-write` |
-| `full` access | `--permission-mode bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` |
-| MCP | Inline Claude JSON | Inline `mcp_servers` TOML configuration |
-| User configuration | Inherited unless the declaration supplies native settings | Inherited unless the declaration supplies native configuration; print and stream skip the Git check only outside a worktree |
+| Portable concern | Claude | Codex | Antigravity (`agy`) |
+| --- | --- | --- | --- |
+| Append prompt | `--append-system-prompt` | `-c developer_instructions=...` | `--add-dir <overlay>` + `--agent troupe-<id>` (owner-only temp `.agents/agents/troupe-<id>.md`) |
+| Replace prompt | `--system-prompt` | `-c model_instructions_file=...` with an owner-only temporary file | Rejected (`agy` 1.6.1 has no prompt-only replace without losing default tools) |
+| Interactive mode | `claude [flags] -- prompt` with inherited IO | `codex [flags] -- prompt` with inherited IO | `agy [flags]` (or `--prompt-interactive=<prompt>` when nonempty) with inherited IO |
+| Print mode | `--print` | `codex exec`; stdin is ignored | `--print=<prompt>`; stdin is ignored |
+| Stream mode | `--print --output-format stream-json --verbose` | `codex exec --json`; stdin is ignored | `--output-format stream-json --print=<prompt>`; stdin is ignored |
+| Model | `--model` | `-m` | `--model` |
+| Effort | `--effort` | `-c model_reasoning_effort=...` | `--effort` |
+| `read-only` access | `--permission-mode plan` | `-s read-only` | `--mode plan --sandbox` |
+| `workspace-write` access | `--permission-mode acceptEdits` | `-s workspace-write` | `--mode accept-edits --sandbox` |
+| `full` access | `--permission-mode bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
+| MCP | Inline Claude JSON | Inline `mcp_servers` TOML configuration | Owner-only temp `.agents/mcp_config.json` inside the `--add-dir` overlay |
+| User configuration | Inherited unless the declaration supplies native settings | Inherited unless the declaration supplies native configuration; print and stream skip the Git check only outside a worktree | Inherited unless the declaration supplies native `--settings` |
 
-Native arguments are added before the user's post-`--` tail. The adapter owns final prompt placement. Empty settings and empty MCP configuration are omitted.
+Native arguments are added before the user's post-`--` tail. The adapter owns final prompt placement. Empty settings and empty MCP configuration are omitted. The Antigravity `access` mapping above is proposed and remains open (D-014 extension).
 
-A stdio MCP `cwd` works only for a Codex-only declaration. Compilation rejects it if Claude is among the declared backends. Claude expands `${...}` in its MCP JSON, so for Claude-declared agents compilation also rejects a literal `${` that is not one of Troupe's supported secret references.
+A stdio MCP `cwd` works on Codex and Antigravity, not Claude. Compilation rejects it if Claude is among the declared backends. Claude expands `${...}` in its MCP JSON, so for Claude-declared agents compilation also rejects a literal `${` that is not one of Troupe's supported secret references.
+
+On Antigravity, every agent with a system prompt gets the same fixed tool list, whatever its `access`: `ask_question`, `define_subagent`, `edit_file`, `generate_image`, `invoke_subagent`, `manage_subagents`, `manage_task`, `read_file`, `run_command`, `run_workflow`, `schedule`, `search_web`, `send_message`, `update_steps`, and `write_file`. A declaration cannot change it. Tools of declared MCP servers come on top. The list is the tools of a plain `agy` 1.6.1 session that an agent file can name, plus `generate_image`, which the plain session did not report but an agent file without `tools:` gets. It was read and checked on 2026-12-22; `swarm` is left out because `agy` rejects it in an agent file. `agy` has no wildcard, so the list goes stale: a tool added in a later `agy` is missing until Troupe adds it, and `agy` refuses to start an agent that names a tool it has removed or renamed (see `docs/spikes/antigravity-backend.md`).
+
+What those tools may do is decided by `access` and by permission rules. Headless runs auto-deny `run_command` under `read-only` and `workspace-write` and still exit `0`; `workspace-write` allows file edits. To run commands headless, use `access: full` or a `permissions.allow` rule such as `command(*)` under `native.antigravity.settings`. An allow rule also applies under `read-only`: `command(*)` lets commands run inside a sandbox that blocked writes when tested, but `write_file(*)` lets the agent write files.
+
+On Antigravity, headless (`print` and `stream`) runs auto-deny MCP tool calls and still exit `0` unless the declaration sets `access: full` or configures an explicit `permissions.allow` rule under `native.antigravity.settings` (for example `permissions: { allow: ["mcp(<server>/*)"] }`). An allow rule lifts that auto-denial only for the servers it names; calls to other servers are still auto-denied and the run still exits `0`. Troupe does not add MCP allow rules automatically.
 
 ## MCP servers and secrets
 
@@ -166,7 +174,7 @@ mcp:
     args: [example-search-mcp]
 ```
 
-If a stdio server reads a token from its inherited environment, export that token before launching the agent and keep it out of the declaration. Interpolated stdio `command`, `args`, `env`, and `cwd` values are rendered directly into backend MCP configuration on argv. Do not put a secret in those fields.
+If a stdio server reads a token from its inherited environment, export that token before launching the agent and keep it out of the declaration. Interpolated stdio `command`, `args`, `env`, and `cwd` values are rendered directly into backend MCP configuration (on argv for Claude and Codex, and in the temporary overlay file for Antigravity). Do not put a secret in those fields.
 
 or HTTP transport:
 
@@ -181,9 +189,9 @@ mcp:
 
 `${env:NAME}` reads the launch environment. `${cmd:...}` is split into an argv array with quote and backslash handling and is executed without a shell in the effective cwd. Shell operators, globbing, and variable expansion are rejected. The command must exit successfully and return nonempty output. Expansion is single-pass.
 
-Interpolated HTTP header values are the protected case. They are passed as environment references: Claude receives `${VAR}` in its inline MCP JSON, and Codex receives `env_http_headers`. Literal Codex headers use `http_headers`. No roster agent currently uses secret interpolation; the mechanism remains available to declarations.
+Interpolated HTTP header values are the protected case. On Claude and Codex they stay out of argv and generated backend configuration and are exported to the child environment under generated `TROUPE_MCP_*` variables: Claude receives `${VAR}` in its inline MCP JSON, and Codex receives `env_http_headers` (literal Codex headers use `http_headers`). A process owned by the same macOS user can see that child environment with `ps eww`. Because `agy` 1.6.1 does not expand `${VAR}` in MCP headers, Antigravity instead writes resolved HTTP header values into `.agents/mcp_config.json` (mode `0600`) inside a `0700` `--add-dir` overlay directory, never places them on argv, and adds no generated `TROUPE_MCP_*` variables. The runner removes that overlay on normal exit, errors, and `SIGHUP`/`SIGINT`/`SIGTERM`/`SIGQUIT`, with known limits: because the overlay is passed with `--add-dir`, the agent can read that file even under `read-only` (observed in review), printed content can remain in `agy`'s saved transcript, and `SIGKILL`, any other unhandled fatal signal, or a crash leaves the file on disk. No roster agent currently uses secret interpolation; the mechanism remains available to declarations.
 
-Only compiled declarations can name interpolation commands. Project files cannot inject them. Compilation, help, and preview never execute secret commands. Explicitly launching the agent is consent to execute them. Every interpolated value is redacted in previews. Interpolated stdio values still appear in the real backend configuration on argv and are visible to a same-user process listing. Interpolated HTTP header values stay out of argv and generated backend configuration, but they are exported to the child environment. A process owned by the same macOS user can see that environment with `ps eww`.
+Only compiled declarations can name interpolation commands. Project files cannot inject them. Compilation, help, and preview never execute secret commands. Explicitly launching the agent is consent to execute them. Every interpolated value is redacted in previews. On Claude and Codex, interpolated stdio values still appear in the real backend configuration on argv and are visible to a same-user process listing; on Antigravity, they are written to the same overlay file.
 
 Troupe's interpolation boundary does not disable inherited backend configuration. Codex may automatically mark a Git project trusted in `~/.codex/config.toml`. Once trusted, that project's `.codex/` MCP servers, hooks, rules, and developer instructions are loaded by Codex itself. A first-run Codex TUI prompt can also consume an automatically submitted interactive prompt. Review backend configuration and project trust independently of Troupe declarations.
 
@@ -241,6 +249,6 @@ This repository's wrappers stamp `shepherd` with the v1 adapter `legacyStampPoli
 1. Edit the roster declaration at `agents/<path>.md`.
 2. Put portable behavior in frontmatter and the system prompt in the body.
 3. Add a same-stem extension only for dynamic preparation or print result transformation.
-4. Use `native.claude` or `native.codex` only when the portable schema cannot express the requirement.
+4. Use `native.claude`, `native.codex`, or `native.antigravity` only when the portable schema cannot express the requirement.
 5. Run the binary with `--help` and `--show-prompt` for each declared backend. These commands do not launch a backend.
 6. Run `bun run check`, `bun run typecheck`, `bun test`, and `bun run compile:all`.

@@ -293,15 +293,19 @@ export function prepare(
 			},
 		};
 	}
-	const claude = ctx.backend === "claude" ? claudeSessions(toolEnv) : undefined;
+	if (ctx.backend !== "claude" && ctx.backend !== "codex") {
+		throw new Error(`shepherd does not support backend "${ctx.backend}"`);
+	}
+	const backend = ctx.backend;
+	const claude = backend === "claude" ? claudeSessions(toolEnv) : undefined;
 	const takenNames =
 		claude?.available === true
 			? new Set(claude.sessions.map(({ name }) => name))
-			: ctx.backend === "codex"
+			: backend === "codex"
 				? new Set(codexThreadNames(toolEnv, config).values())
 				: new Set<string>();
 	const naming = sessionNameFor({
-		backend: ctx.backend,
+		backend,
 		passthrough: ctx.passthrough,
 		mode: ctx.mode,
 		cwd: ctx.cwd,
@@ -318,7 +322,7 @@ export function prepare(
 		};
 	}
 	const passthrough = ctx.passthrough;
-	const passthroughModel = passthroughModelToken(passthrough, ctx.backend);
+	const passthroughModel = passthroughModelToken(passthrough, backend);
 	if (ctx.modelFromFlag && passthroughModel) {
 		return {
 			exit: {
@@ -329,7 +333,7 @@ export function prepare(
 		};
 	}
 	const defaults =
-		ctx.backend === "codex" && ctx.mode === "interactive"
+		backend === "codex" && ctx.mode === "interactive"
 			? codexDefaults(
 					config,
 					toolEnv,
@@ -343,16 +347,16 @@ export function prepare(
 			exit: { message: `${defaults.error}\n`, code: 2, stream: "stderr" },
 		};
 	}
-	const tailModel = passthroughModelValue(passthrough, ctx.backend);
+	const tailModel = passthroughModelValue(passthrough, backend);
 	const model = ctx.modelFromFlag
 		? ctx.model
 		: (tailModel ?? defaults?.model ?? ctx.model);
 	const { fragments: systemPromptFragments, packages } = composeSession(
 		ctx.cwd,
-		BACKEND_LABELS[ctx.backend],
+		BACKEND_LABELS[backend],
 		enclosing,
 		[
-			modelHeaderLine(config, ctx.backend, model, naming.kind !== "new"),
+			modelHeaderLine(config, backend, model, naming.kind !== "new"),
 			...naming.headerLines,
 			...(defaults?.headerLine ? [defaults.headerLine] : []),
 		],

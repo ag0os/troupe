@@ -528,6 +528,53 @@ describe("preview placeholders (D-012)", () => {
 	});
 });
 
+describe("per-backend promptMode in preview", () => {
+	test("each backend gets its own transport for the composed prompt", async () => {
+		const split = fixtureSpec({
+			promptMode: { claude: "replace", codex: "append" },
+		});
+		const extension: AgentExtension = {
+			prepare: () => ({ systemPromptFragments: ["FRAGMENT"] }),
+		};
+		const composed = ["SYSTEM", "FRAGMENT"].join(PROMPT_SEPARATOR);
+		const claude = await preview(split, ["hi"], extension);
+		expect(claude.stdout).toContain(
+			JSON.stringify(["claude", "--system-prompt", composed, "--", "hi"]),
+		);
+		const codex = await preview(split, ["--backend", "codex", "hi"], extension);
+		expect(codex.stdout).toContain(
+			JSON.stringify([
+				"codex",
+				"-c",
+				`developer_instructions=${JSON.stringify(composed)}`,
+				"--",
+				"hi",
+			]),
+		);
+
+		const flipped = fixtureSpec({ promptMode: { codex: "replace" } });
+		const codexReplace = await preview(flipped, ["--backend", "codex", "hi"]);
+		expect(codexReplace.stdout).toContain(
+			JSON.stringify([
+				"codex",
+				"-c",
+				`model_instructions_file="${PREVIEW_PLACEHOLDERS.promptFile}"`,
+				"--",
+				"hi",
+			]),
+		);
+		expect((await preview(flipped, ["hi"])).stdout).toContain(
+			JSON.stringify([
+				"claude",
+				"--append-system-prompt",
+				"SYSTEM",
+				"--",
+				"hi",
+			]),
+		);
+	});
+});
+
 describe("framework model and print in preview (B-002, AC #7)", () => {
 	const declared = fixtureSpec({ model: { claude: "sonnet", codex: "gpt-5" } });
 	const undeclared = fixtureSpec();

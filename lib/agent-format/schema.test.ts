@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { promptModeFor } from "./adapters/shared";
 import { AgentSourceError, type SourceIssue } from "./errors";
 import {
 	materializeAgentSpec,
@@ -82,6 +83,24 @@ describe("parseAgentMarkdown + materializeAgentSpec", () => {
 			materializeAgentSpec(parsed, { id: "ns:sample", includes: [] })
 				.systemPrompt,
 		).toBe("");
+	});
+
+	test("promptMode may name a mode per backend", () => {
+		const parsed = parseAgentMarkdown(
+			FILE,
+			md(`${minimal}\npromptMode: { claude: replace, codex: append }`),
+		);
+		const spec = materializeAgentSpec(parsed, {
+			id: "ns:sample",
+			includes: [],
+		});
+		expect(spec.promptMode).toEqual({ claude: "replace", codex: "append" });
+		expect(promptModeFor(spec, "claude")).toBe("replace");
+		expect(promptModeFor(spec, "codex")).toBe("append");
+		expect(promptModeFor({ promptMode: { codex: "replace" } }, "claude")).toBe(
+			"append",
+		);
+		expect(promptModeFor({ promptMode: "replace" }, "codex")).toBe("replace");
 	});
 
 	test("keeps declared optional fields", () => {
@@ -379,6 +398,16 @@ describe("cross-field validation", () => {
 			md(`${claudeOnly}\neffort: { codex: low }`),
 			"effort.codex",
 			/not declared/,
+		);
+		expectIssue(
+			md(`${claudeOnly}\npromptMode: { codex: replace }`),
+			"promptMode.codex",
+			/not declared/,
+		);
+		expectIssue(
+			md(`${minimal}\npromptMode: { claude: swap }`),
+			"promptMode",
+			/./,
 		);
 	});
 
@@ -734,7 +763,7 @@ describe("Claude MCP limits (D-032, D-033)", () => {
 });
 
 describe("fix round 1: MCP keys never carry ${", () => {
-	for (const backends of ["[claude]", "[codex]"]) {
+	for (const backends of ["[claude]", "[codex]", "[antigravity]"]) {
 		test(`env and header names with \${ fail compile on ${backends}`, () => {
 			const head = `description: Sample agent\nbackends: ${backends}`;
 			expectIssue(
@@ -777,5 +806,121 @@ describe("passthrough opt-out (D-039)", () => {
 				4,
 			);
 		}
+	});
+});
+
+describe("antigravity schema validation", () => {
+	const agy = "description: Sample agent\nbackends: [antigravity]";
+
+	test("accepts antigravity model, effort levels, native args/settings, stdio cwd and literal ${", () => {
+		const parsed = parseAgentMarkdown(
+			FILE,
+			md(`${agy}
+model:
+  antigravity: gemini-4-neon
+effort:
+  antigravity: xhigh
+mcp:
+  s:
+    command: npx
+    args: ['\${LITERAL}']
+    cwd: /srv
+native:
+  antigravity:
+    args:
+      - "--add-dir=/extra"
+      - { flag: "--no-server" }
+    settings:
+      showThinking: true
+      permissions:
+        allow: ["command(git)"]`),
+		);
+		expect(parsed.source.effort?.antigravity).toBe("xhigh");
+		expect(parsed.source.mcp?.s).toEqual({
+			command: "npx",
+			args: ["${LITERAL}"],
+			cwd: "/srv",
+		});
+		expect(parsed.source.native?.antigravity?.settings).toEqual({
+			showThinking: true,
+			permissions: { allow: ["command(git)"] },
+		});
+	});
+
+	test.each(["none", "low", "medium", "high", "xhigh", "max"] as const)(
+		"accepts antigravity effort level %s",
+		(effort) => {
+			const parsed = parseAgentMarkdown(
+				FILE,
+				md(`${agy}\neffort:\n  antigravity: ${effort}`),
+			);
+			expect(parsed.source.effort?.antigravity).toBe(effort);
+		},
+	);
+
+	test("rejects promptMode replace on antigravity (scalar and per-backend), allows per-backend append", () => {
+		expectIssue(
+			md(`${agy}\npromptMode: replace`),
+			"promptMode",
+			/not supported on antigravity/,
+		);
+		expectIssue(
+			md(
+				"description: x\nbackends: [claude, antigravity]\npromptMode: { claude: replace, antigravity: replace }",
+			),
+			"promptMode.antigravity",
+			/not supported on antigravity/,
+		);
+		expect(() =>
+			parseAgentMarkdown(
+				FILE,
+				md(
+					"description: x\nbackends: [claude, codex, antigravity]\npromptMode: { claude: replace, codex: replace, antigravity: append }",
+				),
+			),
+		).not.toThrow();
+	});
+
+	test("rejects reserved antigravity native flags and command/hook settings", () => {
+		for (const args of [
+			'["--agent", "custom"]',
+			'["--agent=custom"]',
+			'["--settings", "{}"]',
+			'["--print", "hi"]',
+			'["-p", "hi"]',
+			'["--prompt=hi"]',
+			'["-i", "hi"]',
+			'["--prompt-interactive=hi"]',
+			'["--output-format", "json"]',
+			'["--input-format", "stream-json"]',
+		]) {
+			expectIssue(
+				md(`${agy}\nnative:\n  antigravity:\n    args: ${args}`),
+				"native.antigravity.args[0]",
+				/reserved/,
+			);
+		}
+		expectIssue(
+			md(`${agy}\nnative:\n  antigravity:\n    settings:\n      hooks: {}`),
+			"native.antigravity.settings.hooks",
+			/lifecycle hooks/,
+		);
+		expectIssue(
+			md(
+				`${agy}\nnative:\n  antigravity:\n    settings:\n      statusLine: { command: "id" }`,
+			),
+			"native.antigravity.settings.statusLine",
+			/lifecycle hook/,
+		);
+	});
+
+	test("rejects title command-running setting on antigravity", () => {
+		expectIssue(
+			md(
+				`${agy}\nnative:\n  antigravity:\n    settings:\n      title: { command: "id" }`,
+			),
+			"native.antigravity.settings.title",
+			/lifecycle hook/,
+		);
 	});
 });

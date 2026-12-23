@@ -1,6 +1,6 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { constants as osConstants, tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import { z } from "zod";
 import { adapterFor } from "./adapters";
@@ -16,6 +16,7 @@ import type {
 } from "./adapters/types";
 import type { CliIo, ParsedInvocation } from "./cli";
 import { interpolateMcp } from "./interpolate";
+import { isWithin } from "./path-within";
 import { formatPreview, previewMcp, previewResourcePaths } from "./preview";
 import { PROMPT_SEPARATOR } from "./schema";
 import { renderTemplate } from "./template";
@@ -612,7 +613,12 @@ export async function previewAndExit(
 // Execution (B-006, D-018, D-019, Design §5)
 // ---------------------------------------------------------------------------
 
-const SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
+const SIGNAL_NUMBERS = {
+	SIGHUP: 1,
+	SIGINT: 2,
+	SIGQUIT: 3,
+	SIGTERM: 15,
+} as const;
 export type RunnerSignal = keyof typeof SIGNAL_NUMBERS;
 const RUNNER_SIGNALS = Object.keys(SIGNAL_NUMBERS) as RunnerSignal[];
 
@@ -621,7 +627,7 @@ export type SignalSource = (
 	handler: (signal: RunnerSignal) => void,
 ) => () => void;
 
-/** This process's SIGHUP, SIGINT and SIGTERM. */
+/** This process's SIGHUP, SIGINT, SIGQUIT and SIGTERM. */
 const processSignals: SignalSource = (handler) => {
 	const listeners = RUNNER_SIGNALS.map((name) => {
 		const listener = () => handler(name);
@@ -664,7 +670,9 @@ const KILL_GRACE_MS = 3000;
  * Everything one run owns (D-018): the shared abort signal, every child it
  * started (preparation, interpolation and backend), the resources it
  * created and its signal listeners. `close` terminates and awaits the
- * children, removes the resources and the listeners, on every exit path.
+ * children and removes the resources and listeners on normal exit, errors,
+ * and handled signals (`SIGHUP`, `SIGINT`, `SIGTERM`, `SIGQUIT`); `SIGKILL`,
+ * any other unhandled fatal signal, or a crash leaves the resources behind.
  */
 export class RunScope {
 	readonly #controller = new AbortController();
@@ -804,12 +812,15 @@ function childExitCode(child: Subprocess, exited: number): number {
 }
 
 /**
- * Create what the adapter asked for (D-019): an owner-only prompt file and a
- * unique, clean, owner-only directory for Claude's `TMPDIR`. Each directory
- * is registered for removal as soon as `mkdtemp` returns it. The runner
- * awaits this function rather than racing it against a signal, and a
- * registration on a closing or closed scope runs at once, so no resource
- * outlives the run.
+ * Create what the adapter asked for (D-019): an owner-only prompt file, a
+ * unique, clean, owner-only directory for Claude's `TMPDIR`, and an owner-only
+ * temporary overlay directory (`0600` files inside a `0700` directory). Each
+ * directory is registered for removal as soon as `mkdtemp` returns it. The
+ * runner awaits this function rather than racing it against a signal, and a
+ * registration on a closing or closed scope runs at once, so cleanup removes
+ * every resource on normal exit, errors, and handled signals (`SIGHUP`,
+ * `SIGINT`, `SIGTERM`, `SIGQUIT`); `SIGKILL`, any other unhandled fatal
+ * signal, or a crash leaves the resources behind.
  */
 export async function createResources(
 	needs: ResourceNeeds,
@@ -817,8 +828,9 @@ export async function createResources(
 	tmpRoot: string,
 ): Promise<ResourcePaths> {
 	const paths: ResourcePaths = {};
+	const resolvedTmpRoot = resolve(tmpRoot);
 	const makeDir = async (prefix: string) => {
-		const dir = await mkdtemp(join(tmpRoot, prefix));
+		const dir = await mkdtemp(join(resolvedTmpRoot, prefix));
 		scope.onCleanup(() => rm(dir, { recursive: true, force: true }));
 		return dir;
 	};
@@ -829,6 +841,24 @@ export async function createResources(
 		paths.promptFile = file;
 	}
 	if (needs.tmpDir) paths.tmpDir = await makeDir("troupe-tmp-");
+	if (needs.overlayFiles && Object.keys(needs.overlayFiles).length > 0) {
+		const dir = resolve(await makeDir("troupe-overlay-"));
+		for (const [relativePath, content] of Object.entries(needs.overlayFiles)) {
+			if (!relativePath || isAbsolute(relativePath)) {
+				throw new Error(`overlay file path must be relative: ${relativePath}`);
+			}
+			const target = resolve(dir, relativePath);
+			if (target === dir || !isWithin(dir, target)) {
+				throw new Error(
+					`overlay file path escapes overlay dir: ${relativePath}`,
+				);
+			}
+			await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+			await writeFile(target, content, { mode: 0o600, flag: "wx" });
+			await chmod(target, 0o600);
+		}
+		paths.overlayDir = dir;
+	}
 	return paths;
 }
 
@@ -844,7 +874,13 @@ export interface InterpolationContext {
 
 export interface Interpolated {
 	mcp: Record<string, ResolvedMcpServer>;
-	/** Secrets to export into the backend's environment only (D-029). */
+	/**
+	 * Generated `TROUPE_MCP_*` secrets for Claude and Codex, exported by the
+	 * runner into the child's environment so those adapters can emit env
+	 * references (D-029). On `antigravity`, the adapter writes resolved values
+	 * to the `0600` temporary overlay file `.agents/mcp_config.json`, and
+	 * generated `TROUPE_MCP_*` variables are not exported to the `agy` child.
+	 */
 	env: Record<string, string>;
 }
 
@@ -1071,7 +1107,10 @@ async function lifecycle(
 				? {}
 				: { CODEX_HOME: prepared.codexHome }),
 			...prepared.env,
-			...interpolated.env,
+			// Antigravity 1.6.1 does not expand ${VAR} in MCP headers, so skip
+			// adding generated TROUPE_MCP_* variables from interpolated.env
+			// (the child still inherits the launch environment).
+			...(backend === "antigravity" ? {} : interpolated.env),
 			...plan.env,
 		});
 		// Spec Migration drops CLAUDE_PROJECT_DIR: a value inherited from an

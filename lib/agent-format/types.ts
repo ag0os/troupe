@@ -1,8 +1,12 @@
-export const BACKENDS = ["claude", "codex"] as const;
+export const BACKENDS = ["claude", "codex", "antigravity"] as const;
 export type Backend = (typeof BACKENDS)[number];
 
 export const PROMPT_MODES = ["append", "replace"] as const;
 export type PromptMode = (typeof PROMPT_MODES)[number];
+/** One mode for every backend, or a mode per backend; a missing backend appends. */
+export type PromptModeDeclaration =
+	| PromptMode
+	| Partial<Record<Backend, PromptMode>>;
 
 export const AGENT_MODES = ["interactive", "print", "stream"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
@@ -52,18 +56,20 @@ export type McpServer = StdioMcpServer | HttpMcpServer;
 export interface Effort {
 	claude?: "low" | "medium" | "high" | "max";
 	codex?: "minimal" | "low" | "medium" | "high";
+	antigravity?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
 }
 
 export interface NativeDeclarations {
 	claude?: { args?: NativeArg[]; settings?: Record<string, unknown> };
 	codex?: { args?: NativeArg[]; config?: Record<string, unknown> };
+	antigravity?: { args?: NativeArg[]; settings?: Record<string, unknown> };
 }
 
 /** The frontmatter of an `agents/<ns>/<name>.md` declaration. */
 export interface AgentSource {
 	description: string;
 	backends: [Backend, ...Backend[]];
-	promptMode?: PromptMode;
+	promptMode?: PromptModeDeclaration;
 	mode?: AgentMode;
 	initialPrompt?: string;
 	includes?: string[];
@@ -85,7 +91,7 @@ export interface AgentSpec {
 	id: string;
 	description: string;
 	backends: [Backend, ...Backend[]];
-	promptMode: PromptMode;
+	promptMode: PromptModeDeclaration;
 	mode: AgentMode;
 	initialPrompt: string;
 	systemPrompt: string;

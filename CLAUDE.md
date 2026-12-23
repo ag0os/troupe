@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Troupe (formerly Claude Forge) is a collection of Markdown-declared agents compiled into binaries in `bin/`. The shared agent format supports Claude and Codex. See [docs/AGENT-FORMAT.md](docs/AGENT-FORMAT.md).
+Troupe (formerly Claude Forge) is a collection of Markdown-declared agents compiled into binaries in `bin/`. The shared agent format supports Claude, Codex, and Antigravity. See [docs/AGENT-FORMAT.md](docs/AGENT-FORMAT.md).
 
 ## Commands
 
