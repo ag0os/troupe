@@ -1,4 +1,4 @@
-import type { Access } from "../types";
+import type { Access, ClaudeSettings } from "../types";
 import {
 	ArgvBuilder,
 	assertInvocation,
@@ -91,6 +91,7 @@ export const claudeAdapter: BackendAdapter = {
 
 		const settings = mergeSettings(
 			spec.native?.claude?.settings,
+			inv.claudeSettings,
 			inv.extraAllowRules,
 		);
 		if (settings) out.push("--settings", JSON.stringify(settings));
@@ -203,14 +204,20 @@ function mapValues<T, U>(
 }
 
 /**
- * Native settings with prepared rules and directories merged in once.
+ * Native settings with each prepared setting replacing its declared key, then
+ * prepared rules and directories merged in once. Hooks need no merging: a
+ * declaration cannot carry any, so the prepared ones are the only ones.
  * Returns nothing when the result is empty, so no `--settings` is emitted.
  */
 function mergeSettings(
 	native: Readonly<Record<string, unknown>> | undefined,
+	prepared: Readonly<ClaudeSettings> | undefined,
 	extra: ExtraAllowRules | undefined,
 ): Record<string, unknown> | undefined {
-	const settings: Record<string, unknown> = structuredClone({ ...native });
+	const settings: Record<string, unknown> = structuredClone({
+		...native,
+		...prepared,
+	});
 	const rules = extra?.rules ?? [];
 	const directories = extra?.additionalDirectories ?? [];
 	if (rules.length > 0 || directories.length > 0) {

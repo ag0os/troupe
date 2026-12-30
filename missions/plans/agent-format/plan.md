@@ -16,7 +16,7 @@ Replace 22 hand-written Claude launchers with strict Markdown declarations compi
 
 No implementer may rank conflicting ratified ground; such a collision halts for human resolution. Derived design yields to the spec. Backend mappings come from `evidence/agent-usage.md` and `evidence/backend-matrix.md` (Claude Code 2.1.282, Codex 0.156.1).
 
-The rename, third backends, backend lifecycle hooks, Codex emulation of Claude rules, default user-config isolation, and a catalog CLI remain out of scope. The plan has 12 behavior clusters, at project guidance; implementation uses the dependency-complete slices below.
+The rename, third backends, backend lifecycle hooks in declarations *(Narrowed 2026-12-30, D-042)*, Codex emulation of Claude rules, default user-config isolation, and a catalog CLI remain out of scope. The plan has 12 behavior clusters, at project guidance; implementation uses the dependency-complete slices below.
 
 ## Decision Log
 
@@ -69,7 +69,7 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
   - Why: Ratified portability contract.
   - Decided by: human, ratified in `spec.md`
 
-- **D-007 - No hooks in the format for now**
+- **D-007 - No hooks in the format for now** *(Narrowed 2026-12-30, D-042: `prepare` may return hooks; declarations still may not)*
   - Decision: **No hooks in the format for now.** The 6 existing echo hooks become prompt text.
   - Alternatives: Backend lifecycle hooks or deletion.
   - Why: Ratified scope; `prepare`/`finish` are launcher extensions, not backend hooks.
@@ -274,6 +274,15 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
   - Alternatives: Honor it in the Claude adapter for parity.
   - Why: The user, 2026-10-02: "nothing uses it anymore. Just get rid of anything that is not needed should go".
   - Decided by: the user, 2026-10-02
+
+- **D-042 - `prepare` may return Claude settings, hooks included** *(Added 2026-12-30)*
+  - Decision: `PrepareResult.claudeSettings` carries `hooks`, `autoCompactWindow`, `precomputeCompactionEnabled` and `idleCompaction`, a closed list. Each key replaces the same key of `native.claude.settings` for that launch. A declaration still may not carry `hooks` (D-007, D-013). Permission rules and directories keep `extraAllowRules` as their only prepared path: `permissions` is refused, and so are the hook events `PreToolUse` and `PermissionRequest`, whose answer can approve a tool call. Nonempty settings on another backend fail closed.
+  - Refused events: An event is refused when its documented output can approve a tool call, rewrite its input or add a permission rule. Checked against Claude Code 2.1.358 and its public hooks reference on 2026-12-30: `PreToolUse` and `PermissionRequest`, no others. `Elicitation` and `ElicitationResult` stay accepted, although their hooks can answer for the user. Recheck the list when Claude Code adds events. It is not a boundary: any accepted hook is a program that runs as the user.
+  - A fifth key: It may join the list only if no value of it can change what a session may do or run. `hooks` is the one exception, made by the user.
+  - Checks: `claudeSettings` is a plain object; the four keys have their types; an event name is letters only and starts with a capital; the lists under it have their shape; every handler has a `type` and holds only JSON values; a `command` handler has a nonempty `command` string and, if any, a numeric `timeout`. A handler field set to `undefined` is absent. Nothing else is checked: not which events exist, not other handler fields or types, not the documented minimum of 100000 for `autoCompactWindow`. Those rules are Claude Code's to change and a copy would go stale. Claude Code skips an entry it does not accept and keeps the rest, a `deny` included (seen on 2.1.358).
+  - Alternatives: An open settings object with a list of refused keys; a list of allowed events, which would refuse each new event until a Troupe release; hooks in the declaration format; a plugin directory or a settings file written outside Troupe.
+  - Why: A package built on Troupe needs hooks whose command depends on the launch. D-007 kept hooks out of the format because the only ones then were static echoes, which does not apply to a computed hook. The key list is closed because many Claude settings change permissions and new ones appear, so a list of refused keys would go stale.
+  - Decided by: the user, 2026-12-30: that `prepare` returns settings with hooks, and that `Elicitation` and `ElicitationResult` stay accepted. Proposals, open for the user in review: the key list closed at four and the test for a fifth key; the two refused events and their criterion; the checks, the event name shape and the two on a `command` handler among them
 
 ## Behaviors
 

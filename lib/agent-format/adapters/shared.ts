@@ -54,8 +54,8 @@ export function nativeArgv(args: readonly NativeArg[] | undefined): string[] {
 
 /**
  * Reject invocations an adapter must not turn into argv: the wrong adapter,
- * an undeclared backend (D-005), or native declarations that the schema
- * would have refused (D-013).
+ * an undeclared backend (D-005), Claude settings on another backend, or
+ * native declarations that the schema would have refused (D-013).
  */
 export function assertInvocation(inv: Invocation, id: Backend): void {
 	if (inv.backend !== id) {
@@ -72,6 +72,11 @@ export function assertInvocation(inv: Invocation, id: Backend): void {
 	if (inv.spec.passthrough === false && inv.passthrough.length > 0) {
 		throw new Error(
 			`${inv.spec.id} declares passthrough: false, but the invocation carries ${inv.passthrough.length} backend argument(s)`,
+		);
+	}
+	if (id !== "claude" && Object.keys(inv.claudeSettings ?? {}).length > 0) {
+		throw new Error(
+			`${inv.spec.id}: claudeSettings are Claude-only and are not emulated on ${id}`,
 		);
 	}
 	const problems = nativeDeclarationProblems(inv.spec.native ?? {});

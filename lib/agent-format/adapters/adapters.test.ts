@@ -646,6 +646,15 @@ describe("#8 argv composition (Design §5)", () => {
 		).toThrow(/Claude-only/);
 		expect(codex({ extraAllowRules: { rules: [] } })).toBeDefined();
 	});
+
+	test("codex and antigravity fail closed on Claude settings", () => {
+		for (const build of [codex, antigravity]) {
+			expect(() =>
+				build({ claudeSettings: { idleCompaction: false } }),
+			).toThrow(/claudeSettings are Claude-only/);
+			expect(build({ claudeSettings: {} })).toBeDefined();
+		}
+	});
 });
 
 describe("MCP mapping (B-004, D-029)", () => {
