@@ -332,15 +332,16 @@ export async function runPrepare(
 	const returned: unknown = extension.prepare
 		? await extension.prepare(ctx)
 		: {};
-	// One shape at a time, so an error names the field instead of the union.
-	const shape =
-		typeof returned === "object" && returned !== null && "exit" in returned
-			? PREPARE_EXIT
-			: PREPARE_DATA;
-	const parsed = shape.safeParse(returned);
+	// Either shape will do, as in a union. Trying them one by one lets an error
+	// name the field of the shape that was meant, which `exit` tells.
+	const exit = PREPARE_EXIT.safeParse(returned);
+	const parsed = exit.success ? exit : PREPARE_DATA.safeParse(returned);
 	if (!parsed.success) {
+		const meantExit =
+			typeof returned === "object" && returned !== null && "exit" in returned;
+		const { issues } = (meantExit && exit.error) || parsed.error;
 		throw new Error(
-			`prepare returned an invalid result: ${parsed.error.issues
+			`prepare returned an invalid result: ${issues
 				.map((issue) => `${issue.path.join(".") || "result"}: ${issue.message}`)
 				.join("; ")}`,
 		);

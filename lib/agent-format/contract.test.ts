@@ -557,3 +557,57 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 		}
 	});
 });
+
+describe("contract 1h: PrepareResult shapes", () => {
+	const exit = { message: "stop\n", code: 3, stream: "stderr" as const };
+
+	test("an exit the data shape cannot see leaves a data result valid", async () => {
+		const hidden = (value: unknown) =>
+			Object.defineProperty({ model: "m" }, "exit", { value });
+		for (const returned of [
+			new (class {
+				model = "m";
+				exit() {}
+			})(),
+			new (class {
+				model = "m";
+				get exit() {
+					return undefined;
+				}
+			})(),
+			hidden(undefined),
+			hidden(exit),
+		]) {
+			const result = await execute(fixtureSpec(), [], {
+				prepare: () => returned as never,
+			});
+			expect(result).toEqual({ code: 0, stderr: "" });
+			const argv = readRecords(recordFile).at(-1)?.argv ?? [];
+			expect(argv[argv.indexOf("--model") + 1]).toBe("m");
+		}
+		expect(readRecords(recordFile)).toHaveLength(4);
+	});
+
+	test("a malformed exit is named by its field", async () => {
+		const result = await execute(fixtureSpec(), [], {
+			prepare: () => ({ exit: { ...exit, code: 256 } }),
+		});
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("invalid result: exit.code: ");
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+
+	test("an exit beside data is refused", async () => {
+		for (const returned of [
+			{ exit, model: "m" },
+			{ exit: undefined, model: "m" },
+		]) {
+			const result = await execute(fixtureSpec(), [], {
+				prepare: () => returned as never,
+			});
+			expect(result.code).toBe(1);
+			expect(result.stderr).toContain("prepare returned an invalid result");
+		}
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+});
