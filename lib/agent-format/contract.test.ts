@@ -347,7 +347,9 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 	};
 	const hooks = {
 		PostToolBatch: [{ hooks: [hook] }],
+		UserPromptSubmit: [{ hooks: [hook] }],
 		SessionStart: [{ matcher: "resume|compact", hooks: [hook, hook] }],
+		PreCompact: [{ hooks: [hook] }],
 	};
 	const claudeSettings = {
 		autoCompactWindow: 700000,
@@ -412,6 +414,78 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 			autoCompactWindow: 500000,
 			showThinking: true,
 		});
+	});
+
+	test("a prepared key set to undefined leaves the declared one", async () => {
+		const result = await preview(declared({ autoCompactWindow: 500000 }), [], {
+			prepare: () => ({
+				claudeSettings: {
+					idleCompaction: false,
+					autoCompactWindow: undefined,
+				},
+			}),
+		});
+		expect(result.code).toBe(0);
+		expect(
+			JSON.parse(settingsText(previewArgv(result.stdout)) ?? "null"),
+		).toEqual({ autoCompactWindow: 500000, idleCompaction: false });
+	});
+
+	test("a handler field set to undefined is left out, in preview and launch alike", async () => {
+		const extension: AgentExtension = {
+			prepare: () => ({
+				claudeSettings: {
+					hooks: { Stop: [{ hooks: [{ ...hook, timeout: undefined }] }] },
+				},
+			}),
+		};
+		const shown = await preview(fixtureSpec(), [], extension);
+		expect(shown.code).toBe(0);
+		expect(await execute(fixtureSpec(), [], extension)).toEqual({
+			code: 0,
+			stderr: "",
+		});
+		const launched = settingsText(readRecords(recordFile).at(-1)?.argv ?? []);
+		const { type, command, onFailure } = hook;
+		expect(launched).toBe(
+			JSON.stringify({
+				hooks: { Stop: [{ hooks: [{ type, command, onFailure }] }] },
+			}),
+		);
+		expect(settingsText(previewArgv(shown.stdout))).toBe(launched as string);
+	});
+
+	test("only a plain object is settings, on every backend", async () => {
+		const agent = fixtureSpec({ backends: ["claude", "codex", "antigravity"] });
+		for (const backend of agent.backends) {
+			for (const value of [
+				Promise.resolve(claudeSettings),
+				new Map([["idleCompaction", false]]),
+				new Set(["idleCompaction"]),
+				new Date(0),
+				new (class {})(),
+			]) {
+				const result = await execute(agent, ["--backend", backend], {
+					prepare: () => ({ claudeSettings: value }) as never,
+				});
+				expect(result.code).toBe(1);
+				expect(result.stderr).toContain("invalid result: claudeSettings: ");
+			}
+		}
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+
+	test("settings without a prototype are plain", async () => {
+		const settings = Object.assign(Object.create(null), {
+			idleCompaction: false,
+		});
+		const result = await execute(fixtureSpec(), [], {
+			prepare: () => ({ claudeSettings: settings }),
+		});
+		expect(result).toEqual({ code: 0, stderr: "" });
+		expect(settingsText(readRecords(recordFile).at(-1)?.argv ?? [])).toBe(
+			'{"idleCompaction":false}',
+		);
 	});
 
 	test("without prepared settings the argv is unchanged, empty ones included", async () => {
@@ -496,16 +570,101 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 
 	test("hook events that can approve a tool call are refused", async () => {
 		for (const event of ["PreToolUse", "PermissionRequest"]) {
+			for (const groups of [[{ hooks: [hook] }], []]) {
+				const result = await execute(fixtureSpec(), [], {
+					prepare: () => ({ claudeSettings: { hooks: { [event]: groups } } }),
+				});
+				expect(result.code).toBe(1);
+				expect(result.stderr).toContain(`claudeSettings.hooks.${event}`);
+				expect(result.stderr).toContain("extraAllowRules");
+			}
+		}
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+
+	test("an event name has the shape of one", async () => {
+		for (const event of [
+			"pretooluse",
+			"PreToolUse ",
+			"",
+			"constructor",
+			"__proto__",
+		]) {
 			const result = await execute(fixtureSpec(), [], {
 				prepare: () => ({
-					claudeSettings: { hooks: { [event]: [{ hooks: [hook] }] } },
+					claudeSettings: {
+						// A computed key makes even `__proto__` an own property.
+						hooks: { [event]: [{ hooks: [hook] }] },
+					},
 				}),
 			});
 			expect(result.code).toBe(1);
-			expect(result.stderr).toContain(`claudeSettings.hooks.${event}`);
-			expect(result.stderr).toContain("extraAllowRules");
+			expect(result.stderr).toContain(
+				`invalid result: claudeSettings.hooks.${event}: expected an event name`,
+			);
 		}
 		expect(readRecords(recordFile)).toEqual([]);
+
+		// Any other name is Claude Code's to judge; there is no list of events.
+		const names = { PostToolBatch: [], Elicitation: [], NotYetKnown: [] };
+		const accepted = await execute(fixtureSpec(), [], {
+			prepare: () => ({ claudeSettings: { hooks: names } }),
+		});
+		expect(accepted).toEqual({ code: 0, stderr: "" });
+		expect(settingsText(readRecords(recordFile).at(-1)?.argv ?? [])).toBe(
+			JSON.stringify({ hooks: names }),
+		);
+	});
+
+	test("a command handler needs a command string and a numeric timeout", async () => {
+		const cases: [string, Record<string, unknown>][] = [
+			["command", {}],
+			["command", { command: 42 }],
+			["command", { command: "" }],
+			["command", { command: undefined }],
+			["timeout", { command: "x", timeout: "3" }],
+		];
+		for (const [field, fields] of cases) {
+			const result = await execute(fixtureSpec(), [], {
+				prepare: () => ({
+					claudeSettings: {
+						hooks: { Stop: [{ hooks: [{ type: "command", ...fields }] }] },
+					},
+				}),
+			});
+			expect(result.code).toBe(1);
+			expect(result.stderr).toContain(
+				`invalid result: claudeSettings.hooks.Stop.0.hooks.0.${field}: `,
+			);
+		}
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+
+	test("other handler types and fields are passed unchecked", async () => {
+		const settings = {
+			hooks: {
+				Stop: [
+					{
+						hooks: [
+							{ type: "http", url: "http://localhost/", timeout: "later" },
+							{
+								type: "command",
+								command: "x",
+								onFailure: "anything",
+								async: true,
+							},
+						],
+					},
+				],
+			},
+		};
+		const result = await execute(fixtureSpec(), [], {
+			prepare: () => ({ claudeSettings: settings }),
+		});
+		expect(result).toEqual({ code: 0, stderr: "" });
+		expect(settingsText(readRecords(recordFile).at(-1)?.argv ?? [])).toBe(
+			JSON.stringify(settings),
+		);
 	});
 
 	test("a malformed value names its field and launches nothing", async () => {
@@ -513,13 +672,24 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 			["claudeSettings", 5],
 			["claudeSettings.autoCompactWindow", { autoCompactWindow: "700000" }],
 			["claudeSettings.autoCompactWindow", { autoCompactWindow: 0.5 }],
+			["claudeSettings.autoCompactWindow", { autoCompactWindow: 0 }],
+			["claudeSettings.autoCompactWindow", { autoCompactWindow: -1 }],
 			["claudeSettings.idleCompaction", { idleCompaction: "off" }],
 			[
 				"claudeSettings.precomputeCompactionEnabled",
 				{ precomputeCompactionEnabled: 0 },
 			],
+			["claudeSettings.hooks", { hooks: null }],
 			["claudeSettings.hooks.Stop", { hooks: { Stop: { hooks: [hook] } } }],
 			["claudeSettings.hooks.Stop.0.hooks", { hooks: { Stop: [{}] } }],
+			[
+				"claudeSettings.hooks.Stop.0",
+				{ hooks: { Stop: [{ matchers: "x", hooks: [hook] }] } },
+			],
+			[
+				"claudeSettings.hooks.Stop.0.hooks.0.type",
+				{ hooks: { Stop: [{ hooks: [{ type: "" }] }] } },
+			],
 			[
 				"claudeSettings.hooks.Stop.0.hooks.0.type",
 				{ hooks: { Stop: [{ hooks: [{ command: "x" }] }] } },
@@ -542,19 +712,25 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 	test("other backends refuse nonempty settings and accept an empty object", async () => {
 		const agent = fixtureSpec({ backends: ["claude", "codex", "antigravity"] });
 		for (const backend of ["codex", "antigravity"]) {
-			const refused = await preview(agent, ["--backend", backend], {
+			const extension: AgentExtension = {
 				prepare: () => ({ claudeSettings: { idleCompaction: false } }),
-			});
-			expect(refused.code).toBe(1);
-			expect(refused.stdout).toBe("");
-			expect(refused.stderr).toContain("claudeSettings are Claude-only");
-			expect(refused.stderr).toContain(backend);
+			};
+			// The hint is the runner's own: it refuses before the adapter would.
+			const refusal = `not emulated on ${backend}; return them only when ctx.backend === "claude"`;
+			const shown = await preview(agent, ["--backend", backend], extension);
+			expect(shown.code).toBe(1);
+			expect(shown.stdout).toBe("");
+			expect(shown.stderr).toContain(refusal);
+			const launched = await execute(agent, ["--backend", backend], extension);
+			expect(launched.code).toBe(1);
+			expect(launched.stderr).toContain(refusal);
 
 			const empty = await preview(agent, ["--backend", backend], {
 				prepare: () => ({ claudeSettings: {} }),
 			});
 			expect(empty.code).toBe(0);
 		}
+		expect(readRecords(recordFile)).toEqual([]);
 	});
 });
 

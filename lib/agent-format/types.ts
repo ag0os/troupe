@@ -145,14 +145,14 @@ export interface PrepareContext {
 /** One entry of a hook event: an optional matcher and the handlers it runs. */
 export interface ClaudeHookGroup {
 	matcher?: string;
-	/** Handlers as Claude Code documents them; every field is passed unchanged. */
+	/** Handlers as Claude Code documents them; fields are passed unchanged, `undefined` ones left out. */
 	hooks: { type: string; [field: string]: unknown }[];
 }
 
 /**
  * The Claude settings `prepare` may compute for one launch. The list is
- * closed so that no key here can grant a permission: rules and directories
- * go through `extraAllowRules`.
+ * closed so that Troupe's permission rules have one prepared path,
+ * `extraAllowRules`; a hook is still a program that runs as the user.
  */
 export interface ClaudeSettings {
 	/** Lifecycle hooks by event name, except those that can approve a tool call. */

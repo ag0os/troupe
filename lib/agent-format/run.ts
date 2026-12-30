@@ -238,40 +238,81 @@ const EXIT = z.strictObject({
 });
 
 /**
- * Hook events whose answer can approve a tool call no rule allows, or add
- * allow rules. Troupe cannot see what a hook will answer, so the events are
- * refused: `extraAllowRules` stays the only way to grant (D-042).
+ * A plain object and nothing else. An object schema takes a Promise, a Map or
+ * a Date as an object with no keys, which would launch with no settings.
+ */
+const PLAIN_OBJECT = z.custom<Record<string, unknown>>(
+	(value) => {
+		if (typeof value !== "object" || value === null) return false;
+		const prototype = Object.getPrototypeOf(value);
+		return prototype === Object.prototype || prototype === null;
+	},
+	{ error: "expected a plain object" },
+);
+
+/**
+ * Hook events whose answer can approve a tool call, rewrite its input or add
+ * a permission rule. Troupe cannot see what a hook will answer, so the events
+ * are refused: `extraAllowRules` stays the only way to grant (D-042).
  */
 const APPROVING_HOOK_EVENTS = ["PreToolUse", "PermissionRequest"];
+
+/**
+ * A handler, whose fields are Claude Code's to judge. The two checks on a
+ * `command` handler are the exception: Claude Code drops such a handler, and
+ * with `stream-json` output it does not say so (D-042).
+ */
+const HOOK_HANDLER = z
+	.object({ type: z.string().min(1) })
+	.catchall(z.json().optional())
+	.refine(
+		({ type, command }) =>
+			type !== "command" || (typeof command === "string" && command !== ""),
+		{ path: ["command"], error: "a command handler needs a command string" },
+	)
+	.refine(
+		({ type, timeout }) =>
+			type !== "command" ||
+			timeout === undefined ||
+			typeof timeout === "number",
+		{ path: ["timeout"], error: "expected a number of seconds" },
+	);
 
 /**
  * The settings `prepare` may compute. The list is closed because Claude Code
  * has many keys that change permissions and keeps adding more (D-042).
  */
 const CLAUDE_SETTINGS = z.strictObject({
-	hooks: z
-		.record(
-			z.string(),
-			z.array(
-				z.strictObject({
-					matcher: z.string().optional(),
-					hooks: z.array(
-						z.object({ type: z.string().min(1) }).catchall(z.json()),
-					),
-				}),
-			),
-		)
-		.superRefine((hooks, ctx) => {
-			for (const event of APPROVING_HOOK_EVENTS) {
-				if (!Object.hasOwn(hooks, event)) continue;
+	// The names are read before the record, which skips a `__proto__` key.
+	hooks: PLAIN_OBJECT.superRefine((hooks, ctx) => {
+		for (const event of Object.keys(hooks)) {
+			if (APPROVING_HOOK_EVENTS.includes(event)) {
 				ctx.addIssue({
 					code: "custom",
 					path: [event],
 					message:
 						"this event can approve tool calls; grant permissions with extraAllowRules",
 				});
+			} else if (!/^[A-Z][A-Za-z]*$/.test(event)) {
+				ctx.addIssue({
+					code: "custom",
+					path: [event],
+					message: "expected an event name such as SessionStart",
+				});
 			}
-		})
+		}
+	})
+		.pipe(
+			z.record(
+				z.string(),
+				z.array(
+					z.strictObject({
+						matcher: z.string().optional(),
+						hooks: z.array(HOOK_HANDLER),
+					}),
+				),
+			),
+		)
 		.optional(),
 	autoCompactWindow: z.number().int().positive().optional(),
 	precomputeCompactionEnabled: z.boolean().optional(),
@@ -293,7 +334,7 @@ const PREPARE_DATA = z.strictObject({
 			additionalDirectories: stringList.optional(),
 		})
 		.optional(),
-	claudeSettings: CLAUDE_SETTINGS.optional(),
+	claudeSettings: PLAIN_OBJECT.pipe(CLAUDE_SETTINGS).optional(),
 	sessionName: z.string().optional(),
 	model: z.string().optional(),
 	effort: z

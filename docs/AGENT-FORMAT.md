@@ -143,8 +143,8 @@ Extensions return runner data, not raw backend commands. Use `runCommand` for gi
 
 | Key | Value |
 | --- | --- |
-| `hooks` | Event names mapped to lists of `{ matcher?, hooks: [{ type, ... }] }`, in Claude Code's own format. Handler fields are passed unchanged. |
-| `autoCompactWindow` | A positive whole number of tokens |
+| `hooks` | Event names mapped to lists of `{ matcher?, hooks: [{ type, ... }] }`, in Claude Code's own format. Handler fields are passed unchanged; one set to `undefined` is left out. |
+| `autoCompactWindow` | A positive whole number of tokens. Claude Code documents a minimum of 100000 and caps the value at the model's window; Troupe checks neither. |
 | `precomputeCompactionEnabled` | A boolean |
 | `idleCompaction` | A boolean |
 
@@ -177,7 +177,9 @@ The rules, each with its reason:
 - **`claudeSettings` cannot grant permissions.** Rules and directories go through `extraAllowRules`, which adds to the declared lists and never removes a `deny`. `permissions` and every other unlisted key are refused, because many Claude settings change what a session may do and new ones keep appearing. The `PreToolUse` and `PermissionRequest` hook events are refused because their answer can approve a tool call that no rule allows, and Troupe cannot know what a command will answer. This keeps Troupe's own permission rules in one place; it does not confine a hook, which is a program that runs as the user.
 - **Other backends refuse it.** Nonempty `claudeSettings` on Codex or Antigravity fail preparation, as `extraAllowRules` do, so an agent never runs without the behavior its author counted on. Return them only when `ctx.backend === "claude"`.
 
-An invalid value fails preparation with the name of the field, and nothing launches. `--show-prompt` prints the settings in full and a launch puts them on argv, so keep secrets out of them. They apply in every mode; check `ctx.mode` when only an interactive session should have them. A `--settings` that the user passes after `--` still follows Troupe's on the command line.
+Troupe checks the shape described here: that `claudeSettings` is a plain object, the four keys and their types, that an event name is letters only and starts with a capital, the lists under each event, that every handler has a `type` and holds only JSON values, and that a `command` handler has a `command` string and, if any, a numeric `timeout`. A value that does not fit fails preparation with the name of the field, and nothing launches. Troupe does not check Claude Code's own rules beyond that: which events exist, or what else a handler may hold. Claude Code skips an entry it does not accept and keeps the rest; in print mode it lists the skipped entries on stderr with text output and says nothing with `stream-json` output (seen on 2.1.358).
+
+`--show-prompt` prints the settings in full and a launch puts them on argv, so keep secrets out of them. They apply in every mode; check `ctx.mode` when only an interactive session should have them. A `--settings` that the user passes after `--` replaces Troupe's: Claude Code reads only the last `--settings` on the command line (seen on 2.1.358), so the declared settings, the declared and prepared permissions, a `deny` included, and the prepared hooks are all dropped for that launch.
 
 ## Backend mapping
 
