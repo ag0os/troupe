@@ -475,6 +475,22 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 		expect(readRecords(recordFile)).toEqual([]);
 	});
 
+	test("hooks that are not a plain object are refused", async () => {
+		for (const value of [
+			new Map(Object.entries(hooks)),
+			Promise.resolve(hooks),
+		]) {
+			const result = await execute(fixtureSpec(), [], {
+				prepare: () => ({ claudeSettings: { hooks: value } }) as never,
+			});
+			expect(result.code).toBe(1);
+			expect(result.stderr).toContain(
+				"invalid result: claudeSettings.hooks: expected a plain object",
+			);
+		}
+		expect(readRecords(recordFile)).toEqual([]);
+	});
+
 	test("settings without a prototype are plain", async () => {
 		const settings = Object.assign(Object.create(null), {
 			idleCompaction: false,
@@ -570,9 +586,10 @@ describe("contract 1g: PrepareResult.claudeSettings", () => {
 
 	test("hook events that can approve a tool call are refused", async () => {
 		for (const event of ["PreToolUse", "PermissionRequest"]) {
-			for (const groups of [[{ hooks: [hook] }], []]) {
+			for (const groups of [[{ hooks: [hook] }], [], 5]) {
 				const result = await execute(fixtureSpec(), [], {
-					prepare: () => ({ claudeSettings: { hooks: { [event]: groups } } }),
+					prepare: () =>
+						({ claudeSettings: { hooks: { [event]: groups } } }) as never,
 				});
 				expect(result.code).toBe(1);
 				expect(result.stderr).toContain(`claudeSettings.hooks.${event}`);
