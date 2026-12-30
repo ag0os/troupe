@@ -49,7 +49,7 @@ The frontmatter fields are:
 
 Unknown keys fail validation, including unknown nested keys outside the intentionally opaque native configuration objects. Flag names use kebab case. A declaration cannot reuse framework flags or short names, repeat backends, mix stdio and HTTP fields in one MCP server, or provide settings for an undeclared backend.
 
-Use `native.claude.args` and `native.claude.settings`, `native.codex.args` and `native.codex.config`, or `native.antigravity.args` and `native.antigravity.settings`, only for backend-specific behavior. Native argument strings express valued flags, either as `--flag=value` or a `--flag`, `value` pair. An object such as `{ flag: "--verbose" }` inserts that valueless native CLI flag token. Its value must be a valid `--long` or `-s` flag. It does not refer to a declared agent flag. Native declarations cannot take over prompt transport or lifecycle fields owned by the runner.
+Use `native.claude.args` and `native.claude.settings`, `native.codex.args` and `native.codex.config`, or `native.antigravity.args` and `native.antigravity.settings`, only for backend-specific behavior. Native argument strings express valued flags, either as `--flag=value` or a `--flag`, `value` pair. An object such as `{ flag: "--verbose" }` inserts that valueless native CLI flag token. Its value must be a valid `--long` or `-s` flag. It does not refer to a declared agent flag. Native declarations cannot take over prompt transport or lifecycle fields owned by the runner. They cannot carry `hooks` either; on Claude an extension can return hooks from `prepare` (see [Prepared Claude settings](#prepared-claude-settings)).
 
 ## Prompts and templates
 
@@ -118,6 +118,7 @@ A declaration may have a same-stem `.ts` file that exports `prepare`, `finish`, 
 
 - extra system prompt fragments or a replacement initial prompt;
 - Claude allow rules and additional directories;
+- `claudeSettings`, Claude settings computed for this launch, lifecycle hooks included (see [Prepared Claude settings](#prepared-claude-settings));
 - an interactive Claude session name;
 - a launch model or effort, with an explicit framework `--model` taking precedence;
 - an absolute Codex home, passed to Codex as `CODEX_HOME` and never put on argv;
@@ -135,6 +136,48 @@ Execution notices do not belong in print payloads. In particular, the PR review 
 Extensions must not do work at module import time. Static inspection permits declarations and side-effect-free constants, imports from packages, builtins, `lib/agent-format/`, and `lib/shepherd/`, plus text imports of `.md` files under `system-prompts/`. The text-import exception lets an extension compose dynamic prompt layers without executing another module. In preview, preparation must not write files, start network work, or print.
 
 Extensions return runner data, not raw backend commands. Use `runCommand` for git, `gh`, or another preparation child. Never spawn the backend from an extension.
+
+### Prepared Claude settings
+
+`claudeSettings` is for settings that depend on the launch, such as a hook that calls a binary at a path known only at run time. It accepts these keys and no others:
+
+| Key | Value |
+| --- | --- |
+| `hooks` | Event names mapped to lists of `{ matcher?, hooks: [{ type, ... }] }`, in Claude Code's own format. Handler fields are passed unchanged. |
+| `autoCompactWindow` | A positive whole number of tokens |
+| `precomputeCompactionEnabled` | A boolean |
+| `idleCompaction` | A boolean |
+
+```ts
+import type { Prepare } from "troupe";
+
+export const prepare: Prepare = (ctx) => {
+	if (ctx.backend !== "claude" || ctx.mode !== "interactive") return {};
+	const notice = {
+		type: "command",
+		command: "'/opt/example/bin/notice' 2>/dev/null || true",
+		timeout: 3,
+	};
+	return {
+		claudeSettings: {
+			autoCompactWindow: 700000,
+			hooks: {
+				UserPromptSubmit: [{ hooks: [notice] }],
+				SessionStart: [{ matcher: "resume|compact", hooks: [notice] }],
+			},
+		},
+	};
+};
+```
+
+The rules, each with its reason:
+
+- **A prepared key replaces the same key in `native.claude.settings`**, as a prepared model or effort replaces the declared one: `prepare` knows the launch, the declaration does not. Other declared keys stay. The result travels in one `--settings` argument.
+- **A declaration still cannot carry `hooks`.** Hooks were left out of the format by decision (D-007), because the only ones then were fixed reminders that the prompt can carry. A hook computed for one launch belongs in the extension (D-042). Prepared hooks are therefore the only hooks Troupe passes, and it has no lists to combine. Claude Code adds them to the hooks in the user's own settings.
+- **`claudeSettings` cannot grant permissions.** Rules and directories go through `extraAllowRules`, which adds to the declared lists and never removes a `deny`. `permissions` and every other unlisted key are refused, because many Claude settings change what a session may do and new ones keep appearing. The `PreToolUse` and `PermissionRequest` hook events are refused because their answer can approve a tool call that no rule allows, and Troupe cannot know what a command will answer. This keeps Troupe's own permission rules in one place; it does not confine a hook, which is a program that runs as the user.
+- **Other backends refuse it.** Nonempty `claudeSettings` on Codex or Antigravity fail preparation, as `extraAllowRules` do, so an agent never runs without the behavior its author counted on. Return them only when `ctx.backend === "claude"`.
+
+An invalid value fails preparation with the name of the field, and nothing launches. `--show-prompt` prints the settings in full and a launch puts them on argv, so keep secrets out of them. They apply in every mode; check `ctx.mode` when only an interactive session should have them. A `--settings` that the user passes after `--` still follows Troupe's on the command line.
 
 ## Backend mapping
 

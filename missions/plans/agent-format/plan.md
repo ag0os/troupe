@@ -69,7 +69,7 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
   - Why: Ratified portability contract.
   - Decided by: human, ratified in `spec.md`
 
-- **D-007 - No hooks in the format for now**
+- **D-007 - No hooks in the format for now** *(Narrowed 2026-12-30, D-042: `prepare` may return hooks; declarations still may not)*
   - Decision: **No hooks in the format for now.** The 6 existing echo hooks become prompt text.
   - Alternatives: Backend lifecycle hooks or deletion.
   - Why: Ratified scope; `prepare`/`finish` are launcher extensions, not backend hooks.
@@ -274,6 +274,12 @@ The rename, third backends, backend lifecycle hooks, Codex emulation of Claude r
   - Alternatives: Honor it in the Claude adapter for parity.
   - Why: The user, 2026-10-02: "nothing uses it anymore. Just get rid of anything that is not needed should go".
   - Decided by: the user, 2026-10-02
+
+- **D-042 - `prepare` may return Claude settings, hooks included** *(Added 2026-12-30)*
+  - Decision: `PrepareResult.claudeSettings` carries `hooks`, `autoCompactWindow`, `precomputeCompactionEnabled` and `idleCompaction`, a closed list. Each key replaces the same key of `native.claude.settings` for that launch. A declaration still may not carry `hooks` (D-007, D-013). Permission rules and directories keep `extraAllowRules` as their only prepared path: `permissions` is refused, and so are the hook events `PreToolUse` and `PermissionRequest`, whose answer can approve a tool call. Nonempty settings on another backend fail closed.
+  - Alternatives: An open settings object with a list of refused keys; hooks in the declaration format; a plugin directory or a settings file written outside Troupe.
+  - Why: A package built on Troupe needs hooks whose command depends on the launch. D-007 kept hooks out of the format because the only ones then were static echoes, which does not apply to a computed hook. The key list is closed because many Claude settings change permissions and new ones appear, so a list of refused keys would go stale.
+  - Decided by: the user, 2026-12-30 (that `prepare` returns settings with hooks); the closed list and the two refused events proposed by the author, open for the user in review
 
 ## Behaviors
 

@@ -142,11 +142,33 @@ export interface PrepareContext {
 	readonly runCommand: (request: CommandRequest) => Promise<CommandResult>;
 }
 
+/** One entry of a hook event: an optional matcher and the handlers it runs. */
+export interface ClaudeHookGroup {
+	matcher?: string;
+	/** Handlers as Claude Code documents them; every field is passed unchanged. */
+	hooks: { type: string; [field: string]: unknown }[];
+}
+
+/**
+ * The Claude settings `prepare` may compute for one launch. The list is
+ * closed so that no key here can grant a permission: rules and directories
+ * go through `extraAllowRules`.
+ */
+export interface ClaudeSettings {
+	/** Lifecycle hooks by event name, except those that can approve a tool call. */
+	hooks?: Record<string, ClaudeHookGroup[]>;
+	autoCompactWindow?: number;
+	precomputeCompactionEnabled?: boolean;
+	idleCompaction?: boolean;
+}
+
 export type PrepareResult =
 	| {
 			systemPromptFragments?: string[];
 			initialPrompt?: string;
 			extraAllowRules?: { rules: string[]; additionalDirectories?: string[] };
+			/** Claude only; each key replaces the same declared setting. */
+			claudeSettings?: ClaudeSettings;
 			sessionName?: string;
 			model?: string;
 			effort?: string;

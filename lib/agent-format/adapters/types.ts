@@ -1,4 +1,4 @@
-import type { AgentMode, AgentSpec, Backend } from "../types";
+import type { AgentMode, AgentSpec, Backend, ClaudeSettings } from "../types";
 
 /**
  * A launch value with its redacted twin. Adapters put `actual` in `argv`
@@ -63,6 +63,8 @@ export interface Invocation {
 	sessionName?: string;
 	flags: Readonly<Record<string, string | boolean>>;
 	extraAllowRules?: ExtraAllowRules;
+	/** Prepared Claude settings, laid over the declared ones. */
+	claudeSettings?: ClaudeSettings;
 	mcp: Record<string, ResolvedMcpServer>;
 	/** Verbatim tail after the user's `--`; always empty when the spec opts out (D-039). */
 	passthrough: readonly string[];

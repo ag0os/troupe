@@ -23,6 +23,7 @@ import { renderTemplate } from "./template";
 import type {
 	AgentSpec,
 	Backend,
+	ClaudeSettings,
 	CommandRequest,
 	CommandResult,
 	Dispatch,
@@ -205,6 +206,7 @@ export interface Prepared {
 	/** Parsed flags with revalidated `flagOverrides` applied. */
 	flags: Readonly<Record<string, string | boolean>>;
 	extraAllowRules?: { rules: string[]; additionalDirectories?: string[] };
+	claudeSettings?: ClaudeSettings;
 	sessionName?: string;
 	model?: string;
 	effort?: string;
@@ -236,37 +238,77 @@ const EXIT = z.strictObject({
 });
 
 /**
+ * Hook events whose answer can approve a tool call no rule allows, or add
+ * allow rules. Troupe cannot see what a hook will answer, so the events are
+ * refused: `extraAllowRules` stays the only way to grant (D-042).
+ */
+const APPROVING_HOOK_EVENTS = ["PreToolUse", "PermissionRequest"];
+
+/**
+ * The settings `prepare` may compute. The list is closed because Claude Code
+ * has many keys that change permissions and keeps adding more (D-042).
+ */
+const CLAUDE_SETTINGS = z.strictObject({
+	hooks: z
+		.record(
+			z.string(),
+			z.array(
+				z.strictObject({
+					matcher: z.string().optional(),
+					hooks: z.array(
+						z.object({ type: z.string().min(1) }).catchall(z.json()),
+					),
+				}),
+			),
+		)
+		.superRefine((hooks, ctx) => {
+			for (const event of APPROVING_HOOK_EVENTS) {
+				if (!Object.hasOwn(hooks, event)) continue;
+				ctx.addIssue({
+					code: "custom",
+					path: [event],
+					message:
+						"this event can approve tool calls; grant permissions with extraAllowRules",
+				});
+			}
+		})
+		.optional(),
+	autoCompactWindow: z.number().int().positive().optional(),
+	precomputeCompactionEnabled: z.boolean().optional(),
+	idleCompaction: z.boolean().optional(),
+});
+
+/**
  * The exact shapes `prepare` may return (Design §4). Anything else, such as
  * an argv or a command, is refused: extensions return data, never backend
  * commands (D-015).
  */
-const PREPARE_RESULT = z.union([
-	z.strictObject({ exit: EXIT }),
-	z.strictObject({
-		systemPromptFragments: stringList.optional(),
-		initialPrompt: z.string().optional(),
-		extraAllowRules: z
-			.strictObject({
-				rules: stringList,
-				additionalDirectories: stringList.optional(),
-			})
-			.optional(),
-		sessionName: z.string().optional(),
-		model: z.string().optional(),
-		effort: z
-			.string()
-			.regex(/^[a-z]+$/)
-			.optional(),
-		codexHome: z.string().optional(),
-		cwd: z.string().min(1).optional(),
-		env: envVariables.optional(),
-		flagOverrides: z
-			.record(z.string(), z.union([z.string(), z.boolean()]))
-			.optional(),
-		beforeRunMessages: stringList.optional(),
-		afterRunMessages: stringList.optional(),
-	}),
-]);
+const PREPARE_EXIT = z.strictObject({ exit: EXIT });
+const PREPARE_DATA = z.strictObject({
+	systemPromptFragments: stringList.optional(),
+	initialPrompt: z.string().optional(),
+	extraAllowRules: z
+		.strictObject({
+			rules: stringList,
+			additionalDirectories: stringList.optional(),
+		})
+		.optional(),
+	claudeSettings: CLAUDE_SETTINGS.optional(),
+	sessionName: z.string().optional(),
+	model: z.string().optional(),
+	effort: z
+		.string()
+		.regex(/^[a-z]+$/)
+		.optional(),
+	codexHome: z.string().optional(),
+	cwd: z.string().min(1).optional(),
+	env: envVariables.optional(),
+	flagOverrides: z
+		.record(z.string(), z.union([z.string(), z.boolean()]))
+		.optional(),
+	beforeRunMessages: stringList.optional(),
+	afterRunMessages: stringList.optional(),
+});
 
 /**
  * Call the extension's `prepare` (if any) and fold its result into the
@@ -274,7 +316,8 @@ const PREPARE_RESULT = z.union([
  * the result must match Design §4 exactly; `flagOverrides` are revalidated
  * against the declared flags before the template renders; a returned `cwd`
  * and additional directories resolve against the invocation's cwd; rules are
- * Claude-only, so a nonempty rule object on another backend fails closed;
+ * Claude-only, so a nonempty rule object on another backend fails closed, and
+ * so do nonempty Claude settings;
  * before/after-run messages are refused when executing in print mode, whose
  * stdout is the payload (preview never emits them). Fragments follow the compiled prompt with the include separator
  * and a returned `initialPrompt` replaces the rendered template. The result
@@ -289,7 +332,12 @@ export async function runPrepare(
 	const returned: unknown = extension.prepare
 		? await extension.prepare(ctx)
 		: {};
-	const parsed = PREPARE_RESULT.safeParse(returned);
+	// One shape at a time, so an error names the field instead of the union.
+	const shape =
+		typeof returned === "object" && returned !== null && "exit" in returned
+			? PREPARE_EXIT
+			: PREPARE_DATA;
+	const parsed = shape.safeParse(returned);
 	if (!parsed.success) {
 		throw new Error(
 			`prepare returned an invalid result: ${parsed.error.issues
@@ -381,6 +429,18 @@ export async function runPrepare(
 					}
 				: {}),
 		};
+	}
+	// A key set to undefined counts as absent: it must not erase a declared one.
+	const claudeSettings = Object.entries(result.claudeSettings ?? {}).filter(
+		([, value]) => value !== undefined,
+	);
+	if (claudeSettings.length > 0) {
+		if (ctx.backend !== "claude") {
+			throw new Error(
+				`claudeSettings are Claude-only and are not emulated on ${ctx.backend}; return them only when ctx.backend === "claude"`,
+			);
+		}
+		prepared.claudeSettings = Object.fromEntries(claudeSettings);
 	}
 	return { kind: "prepared", prepared: frozenCopy(prepared) };
 }
@@ -555,6 +615,7 @@ async function previewInScope(
 		}
 		if (prepared.extraAllowRules)
 			inv.extraAllowRules = prepared.extraAllowRules;
+		if (prepared.claudeSettings) inv.claudeSettings = prepared.claudeSettings;
 		const plan = adapter.build(
 			inv,
 			previewResourcePaths(adapter.resources(inv)),
@@ -1068,6 +1129,7 @@ async function lifecycle(
 		if (prepared.extraAllowRules) {
 			inv.extraAllowRules = prepared.extraAllowRules;
 		}
+		if (prepared.claudeSettings) inv.claudeSettings = prepared.claudeSettings;
 		if (backend === "codex" && mode !== "interactive") {
 			inv.insideGitWorktree = await scope.guard(
 				probeGitWorktree(runCommand, prepared.cwd, (message) => {
